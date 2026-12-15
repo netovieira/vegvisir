@@ -8,3 +8,12 @@ dist/
 build/
 *.egg-info/
 .DS_Store
+
+# Impeccable runtime artifacts are local unless explicitly committed
+.impeccable/mocks/
+.impeccable/review/
+.impeccable/build/
+.impeccable/critique/
+.impeccable/config.local.json
+.opencode/skills/
+.opencode/commands/impeccable.md

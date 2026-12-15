@@ -209,7 +209,7 @@ build_and_package() {
       -czf "$tarball" \
       --transform "s,^\.,${PKG_NAME}-${version}," \
       -C . \
-      src docs examples README.md pyproject.toml publi.sh TODO.md
+      src docs examples scripts companion-mod PRODUCT.md DESIGN.md README.md pyproject.toml publi.sh TODO.md
 
   (cd "$outdir" && sha256sum "$(basename "$tarball")" > "${PKG_NAME}-${version}.sha256")
 
