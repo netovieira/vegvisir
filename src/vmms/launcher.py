@@ -66,6 +66,22 @@ class DeployResult:
     skipped_conflicts: list[str]
 
 
+def _require_valheim_dir():
+    game = valheim_install_dir()
+    if game:
+        return game
+    from .installations import discover_valheim_installations
+    found = discover_valheim_installations()
+    if len(found) > 1:
+        lines = "\n".join(f" - {i.label}" for i in found)
+        raise FileNotFoundError(
+            "Mais de uma instalação do Valheim foi encontrada. Selecione qual usar (GUI: Configurações > Instalação do Valheim, ou CLI: vmms set-valheim <caminho>).\n" + lines
+        )
+    raise FileNotFoundError(
+        "Diretório de instalação do Valheim não encontrado. Defina VALHEIM_DIR ou use 'vmms set-valheim <caminho>'."
+    )
+
+
 def apply_profile(server: Server, manifest: Manifest | None = None) -> DeployResult:
     """Apply a server profile to the real Valheim/BepInEx directory.
 
@@ -74,9 +90,7 @@ def apply_profile(server: Server, manifest: Manifest | None = None) -> DeployRes
     - never overwrite a file in Valheim dir unless it was previously deployed by this server
     - never delete unmanaged files
     """
-    game = valheim_install_dir()
-    if not game:
-        raise FileNotFoundError("Diretório de instalação do Valheim não encontrado. Defina VALHEIM_DIR.")
+    game = _require_valheim_dir()
 
     st_path = state_path(server.id)
     if not st_path.exists():
@@ -193,6 +207,8 @@ def steam_intercept(original_argv: list[str]) -> bool:
         # No original command available: fall back to Proton/Steam URI would loop,
         # so launch the Valheim executable if found and pass connect args.
         game = valheim_install_dir()
+        if not game:
+            return False
         exe = game / ("valheim.exe" if is_windows() else "valheim.x86_64")
         if exe.exists():
             args = [str(exe), f"+connect {intent.server['host']}:{intent.server['port']}"]

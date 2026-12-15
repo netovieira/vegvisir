@@ -209,7 +209,7 @@ build_and_package() {
       -czf "$tarball" \
       --transform "s,^\.,${PKG_NAME}-${version}," \
       -C . \
-      src docs examples scripts companion-mod PRODUCT.md DESIGN.md README.md pyproject.toml publi.sh TODO.md
+      src docs examples scripts companion-mod packaging PRODUCT.md DESIGN.md README.md pyproject.toml publi.sh TODO.md
 
   (cd "$outdir" && sha256sum "$(basename "$tarball")" > "${PKG_NAME}-${version}.sha256")
 
@@ -294,7 +294,15 @@ PY
   git push origin "$tag"
 
   # Create release on PUBLIC repo and upload artifacts
-  gh release create "$tag" "$tarball" "$dist_dir/${PKG_NAME}-${next_version}.sha256" \
+  local assets=()
+  for f in "$dist_dir"/*; do
+    case "$(basename "$f")" in
+      RELEASE_NOTES_*) continue ;;
+      *) assets+=("$f") ;;
+    esac
+  done
+  [ "${#assets[@]}" -gt 0 ] || die "nenhum artefato para upload em $dist_dir"
+  gh release create "$tag" "${assets[@]}" \
     --repo "$PUBLIC_RELEASE_REPO" \
     --title "${PKG_NAME} ${tag}" \
     --notes-file "$notes_file"

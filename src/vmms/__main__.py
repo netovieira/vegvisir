@@ -10,9 +10,12 @@ from .characters import detect_characters
 from .launcher import enter_now, steam_launch_options, steam_intercept
 from .platform import servers_path
 from .servers import ServerCatalog, load_servers, save_servers
+from .steam_config import set_valheim_launch_options
 from .sync import sync_server
 from .ui.app import main as ui_main
 from .paths import validate_server_id
+from .installations import discover_valheim_installations
+from .config import AppConfig
 
 
 def cmd_gui(_args: argparse.Namespace) -> int:
@@ -93,6 +96,45 @@ def cmd_steam_options(_args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_configure_steam(_args: argparse.Namespace) -> int:
+    opts = steam_launch_options()
+    results = set_valheim_launch_options(opts)
+    for r in results:
+        print(f"[{('ok' if r.changed else 'info')}] {r.path}: {r.message}")
+        if r.backup:
+            print(f"  backup: {r.backup}")
+    print()
+    print("Opções de inicialização configuradas (ou instrução acima):")
+    print(opts)
+    print()
+    print("IMPORTANTE: feche a Steam antes de rodar este comando para ela não sobrescrever o arquivo.")
+    return 0
+
+
+def cmd_list_valheim(_args: argparse.Namespace) -> int:
+    found = discover_valheim_installations()
+    if not found:
+        print("Nenhuma instalação do Valheim encontrada. Use: vmms set-valheim <caminho>")
+        return 1
+    cfg = AppConfig.load()
+    for i, inst in enumerate(found, 1):
+        mark = "*" if cfg.valheim_dir and str(inst.path) == cfg.valheim_dir else " "
+        print(f"{mark} {i}. {inst.label}")
+    return 0
+
+
+def cmd_set_valheim(args: argparse.Namespace) -> int:
+    path = Path(args.path).expanduser().resolve()
+    if not path.exists():
+        print(f"Caminho não encontrado: {path}", file=sys.stderr)
+        return 1
+    cfg = AppConfig.load()
+    cfg.valheim_dir = str(path)
+    cfg.save()
+    print(f"Valheim selecionado: {path}")
+    return 0
+
+
 def cmd_steam_intercept(args: argparse.Namespace) -> int:
     original = args.command or []
     launched = steam_intercept(original)
@@ -132,6 +174,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("characters", help="lista personagens detectados nos saves").set_defaults(func=cmd_characters)
     sub.add_parser("steam-options", help="mostra Opções de Inicialização para a Steam").set_defaults(func=cmd_steam_options)
+    sub.add_parser("configure-steam", help="configura automaticamente as Opções de Inicialização no localconfig.vdf da Steam").set_defaults(func=cmd_configure_steam)
+    sub.add_parser("list-valheim", help="lista instalações do Valheim encontradas").set_defaults(func=cmd_list_valheim)
+    psv = sub.add_parser("set-valheim", help="seleciona qual instalação do Valheim usar")
+    psv.add_argument("path")
+    psv.set_defaults(func=cmd_set_valheim)
 
     pi = sub.add_parser("steam-intercept", help="usado pelas Opções de Inicialização da Steam")
     pi.add_argument("command", nargs=argparse.REMAINDER)

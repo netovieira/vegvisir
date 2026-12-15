@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -e
+
+log() { echo "[vmms] $*"; }
+warn() { echo "[vmms][warn] $*" >&2; }
+
+# Steam pode sobrescrever o localconfig.vdf se estiver aberta.
+if pgrep -x steam >/dev/null 2>&1 || pgrep -x steamwebhelper >/dev/null 2>&1; then
+  warn "Steam está em execução. Feche a Steam e rode: vm-mod-server-updater configure-steam"
+  warn "O pacote foi instalado; só falta configurar a opção de inicialização da Steam."
+  exit 0
+fi
+
+log "Configurando opções de inicialização da Steam (Valheim 892970) para os perfis Steam encontrados..."
+/usr/bin/vm-mod-server-updater configure-steam || warn "Falha ao configurar automaticamente. Rode: vm-mod-server-updater configure-steam"
+
+log "Instalação concluída."
+log "Abrir GUI: vm-mod-server-updater gui"
+log "Ao clicar em Jogar no Valheim na Steam, o pre-launcher deve abrir (se a Steam foi configurada)."
+exit 0

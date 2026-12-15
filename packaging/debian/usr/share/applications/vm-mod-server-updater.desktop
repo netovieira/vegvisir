@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=VM Mod Server Updater
+Comment=Pre-launcher e sincronizador de mods para Valheim (BepInEx)
+Exec=/usr/bin/vm-mod-server-updater gui
+Terminal=false
+Categories=Game;Utility;
+StartupNotify=true

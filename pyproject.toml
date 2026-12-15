@@ -6,6 +6,10 @@ requires-python = ">=3.11"
 readme = "README.md"
 license = {text = "MIT"}
 
+[project.scripts]
+vmms = "vmms.__main__:main"
+vm-mod-server-updater = "vmms.__main__:main"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]

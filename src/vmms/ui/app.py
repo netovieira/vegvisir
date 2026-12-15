@@ -9,6 +9,8 @@ from tkinter import messagebox, ttk
 from typing import Any
 
 from ..characters import detect_characters
+from ..config import AppConfig
+from ..installations import discover_valheim_installations
 from ..launcher import apply_profile, enter_now, steam_launch_options
 from ..launch_intent import read_launch_intent
 from ..platform import (
@@ -92,6 +94,8 @@ class App(tk.Tk):
         ttk.Label(top, text="vm-mod-server-updater", style="Title.TLabel").pack(side="left")
         self.status_label = ttk.Label(top, text="", style="Status.TLabel")
         self.status_label.pack(side="left", padx=18)
+        ttk.Button(top, text="Configurar Steam", command=self._configure_steam).pack(side="right", padx=4)
+        ttk.Button(top, text="Instalação Valheim", command=self._choose_valheim).pack(side="right", padx=4)
 
         main = ttk.Frame(self, padding=(12, 12))
         main.pack(fill="both", expand=True)
@@ -173,6 +177,26 @@ class App(tk.Tk):
             self._log(f"servers.json criado em {p}")
         self._refresh()
         self._update_status()
+        self._ensure_valheim_selected()
+
+    def _ensure_valheim_selected(self) -> None:
+        cfg = AppConfig.load()
+        if cfg.valheim_dir and Path(cfg.valheim_dir).exists():
+            return
+        found = discover_valheim_installations()
+        if len(found) == 1:
+            cfg.valheim_dir = str(found[0].path)
+            cfg.steam_store = found[0].store
+            cfg.save()
+            self._log(f"Valheim detectado: {found[0].path}")
+            self._update_status()
+            return
+        if len(found) > 1:
+            messagebox.showwarning(
+                "Selecione o Valheim",
+                "Mais de uma instalação do Valheim foi encontrada. Selecione qual usar (obrigatório para evitar aplicar mods na instalação errada).",
+            )
+            self._choose_valheim()
 
     def _refresh(self) -> None:
         assert self.catalog is not None
@@ -387,6 +411,53 @@ class App(tk.Tk):
             "Steam Launch Options",
             f"Cole isto em Steam → Valheim → Propriedades → Opções de inicialização:\n\n{opts}\n\nCopiado para a área de transferência.",
         )
+
+    def _configure_steam(self) -> None:
+        from ..steam_config import set_valheim_launch_options
+        opts = steam_launch_options()
+        results = set_valheim_launch_options(opts)
+        lines = []
+        for r in results:
+            lines.append(f"[{'ok' if r.changed else 'info'}] {r.path}: {r.message}")
+            if r.backup:
+                lines.append(f"  backup: {r.backup}")
+        messagebox.showinfo("Configurar Steam", "\n".join(lines) + "\n\nIMPORTANTE: feche a Steam antes para ela não sobrescrever.")
+        self._update_status()
+
+    def _choose_valheim(self) -> None:
+        found = discover_valheim_installations()
+        cfg = AppConfig.load()
+        if not found:
+            messagebox.showwarning("Valheim", "Nenhuma instalação do Valheim encontrada. Defina VALHEIM_DIR ou use a CLI: vmms set-valheim <caminho>.")
+            return
+        # simple picker dialog
+        win = tk.Toplevel(self)
+        win.title("Selecionar instalação do Valheim")
+        win.configure(bg=PALETTE["bg"])
+        win.geometry("900x320")
+        ttk.Label(win, text="Selecione qual Valheim este gerenciador deve usar:", style="Panel.TLabel").pack(anchor="w", padx=12, pady=(12, 6))
+        lb = tk.Listbox(win, bg=PALETTE["panel2"], fg=PALETTE["ink"], selectbackground=PALETTE["line"], height=min(10, len(found)))
+        for inst in found:
+            mark = " (selecionado)" if cfg.valheim_dir and str(inst.path) == cfg.valheim_dir else ""
+            lb.insert("end", f"{inst.label}{mark}")
+        lb.pack(fill="both", expand=True, padx=12, pady=6)
+        if len(found) == 1:
+            lb.selection_set(0)
+
+        def confirm():
+            sel = lb.curselection()
+            if not sel:
+                messagebox.showwarning("Valheim", "Selecione uma instalação.", parent=win)
+                return
+            inst = found[sel[0]]
+            cfg.valheim_dir = str(inst.path)
+            cfg.steam_store = inst.store
+            cfg.save()
+            self._log(f"Valheim selecionado: {inst.path}")
+            self._update_status()
+            win.destroy()
+
+        ttk.Button(win, text="Usar esta instalação", style="Primary.TButton", command=confirm).pack(anchor="e", padx=12, pady=12)
 
 
 def main() -> None:
