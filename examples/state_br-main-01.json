@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "server_id": "br-main-01",
+  "manifest_version": "2026.12.15-1",
+  "last_sync": "2026-12-15T13:45:00Z",
+  "managed_files": {
+    "BepInEx/plugins/ExampleMod/ExampleMod.dll": {
+      "sha256": "REPLACE_WITH_REAL_SHA256_64_HEX__________________________abcd",
+      "size": 123456,
+      "installed_at": "2026-12-15T13:45:00Z",
+      "source_url": "https://example.com/valheim/br-main-01/files/ExampleMod.dll"
+    }
+  }
+}

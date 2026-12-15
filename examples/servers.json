@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "servers": [
+    {
+      "id": "br-main-01",
+      "name": "BR Main",
+      "host": "play.example.com",
+      "port": 2456,
+      "password_env": null,
+      "manifest_url": "https://example.com/valheim/br-main-01/manifest.json",
+      "enabled": true,
+      "is_target": true,
+      "last_character": "Anthero"
+    },
+    {
+      "id": "friends-pve",
+      "name": "Friends PVE",
+      "host": "10.0.0.5",
+      "port": 2456,
+      "password_env": "VALHEIM_FRIENDS_PW",
+      "manifest_url": "https://example.com/valheim/friends/manifest.json",
+      "enabled": false,
+      "is_target": false,
+      "last_character": null
+    }
+  ]
+}

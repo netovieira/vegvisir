@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "server_id": "br-main-01",
+  "name": "BR Main Modpack",
+  "version": "2026.12.15-1",
+  "files": [
+    {
+      "path": "BepInEx/plugins/ExampleMod/ExampleMod.dll",
+      "url": "https://example.com/valheim/br-main-01/files/ExampleMod.dll",
+      "sha256": "REPLACE_WITH_REAL_SHA256_64_HEX__________________________abcd",
+      "size": 123456,
+      "mode": "managed"
+    }
+  ]
+}
