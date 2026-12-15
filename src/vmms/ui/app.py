@@ -267,15 +267,19 @@ class App(tk.Tk):
             while True:
                 ev = self.queue.get_nowait()
                 if ev.kind == "sync-result":
-                    self._busy = False
-                    self.progress.stop()
-                    self.sync_button.configure(state="normal")
-                    self.enter_button.configure(state="normal")
                     r = ev.payload
                     self._log(f"sync {r.server_id}: {r.summary}")
                     if r.removed:
                         self._log(f"remoções gerenciadas: {', '.join(r.removed)}")
                     self._refresh()
+                elif ev.kind == "sync-done":
+                    self._busy = False
+                    self.progress.stop()
+                    self.sync_button.configure(state="normal")
+                    self.enter_button.configure(state="normal")
+                    self._log(f"sync concluído: {', '.join(ev.payload)}")
+                    self._refresh()
+                    self._update_status()
                 elif ev.kind == "error":
                     self._busy = False
                     self.progress.stop()
@@ -304,7 +308,8 @@ class App(tk.Tk):
         def worker() -> None:
             try:
                 for s in selected:
-                    result = sync_server(
+                    self.queue.put(UiEvent("info", f"sincronizando {s.name} ({s.id})"))
+                    sync_server(
                         server_id=s.id,
                         manifest_url=s.manifest_url,
                         profile_root=profile_root(s.id),
@@ -312,10 +317,7 @@ class App(tk.Tk):
                         cache_root=cache_dir() / "downloads",
                         progress=lambda m: self.queue.put(UiEvent("info", m)),
                     )
-                    mf_path = cache_dir() / "manifests" / f"{s.id}.json"
-                    mf_path.parent.mkdir(parents=True, exist_ok=True)
-                    # manifest is re-fetched by sync; cache file maintained by sync module below
-                    self.queue.put(UiEvent("sync-result", result))
+                self.queue.put(UiEvent("sync-done", [s.id for s in selected]))
             except Exception as e:
                 self.queue.put(UiEvent("error", e))
 
@@ -363,9 +365,9 @@ class App(tk.Tk):
                         state_file=state_path(target.id),
                         cache_root=cache_dir() / "downloads",
                     )
-                result = enter_now(open_game=True, character=character)
+                result = enter_now(open_game=True, character=character, sync_first=False)
                 self.queue.put(UiEvent("info", f"intent gravada; deploy: {result['deploy']}"))
-                self.queue.put(UiEvent("sync-result", type("R", (), {"server_id": target.id, "summary": "perfil aplicado", "removed": []})()))
+                self.queue.put(UiEvent("sync-done", [target.id]))
             except Exception as e:
                 self.queue.put(UiEvent("error", e))
 
