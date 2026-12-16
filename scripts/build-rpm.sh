@@ -10,6 +10,8 @@ VERSION="${VERSION#v}"
 PKG_NAME="vm-mod-server-updater"
 OUT="$ROOT/dist"
 
+mkdir -p "$OUT"
+
 # Criar source tarball
 TARBALL="$OUT/${PKG_NAME}-${VERSION}.tar.gz"
 tar --exclude-vcs \
