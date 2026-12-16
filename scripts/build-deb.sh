@@ -6,6 +6,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="${1:-0.1.0}"
+# Remover prefixo 'v' se presente (tags v0.1.0 -> 0.1.0)
+VERSION="${VERSION#v}"
 PKG_NAME="vm-mod-server-updater"
 ARCH="amd64"
 OUT="$ROOT/dist"

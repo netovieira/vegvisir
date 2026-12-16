@@ -1,0 +1,226 @@
+name: Build Installers & C# DLLs for Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  # ---------------------------------------------------------------
+  # 1. Build DLLs C# (companion BepInEx mod)
+  # ---------------------------------------------------------------
+  build-dll:
+    runs-on: ubuntu-latest
+    outputs:
+      dll-path: ${{ steps.dll.outputs.path }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore NuGet packages
+        working-directory: companion-mod/ValheimLaunchIntent
+        run: dotnet restore
+
+      - name: Build C# project (Release)
+        id: dll
+        working-directory: companion-mod/ValheimLaunchIntent
+        run: |
+          dotnet build -c Release
+          echo "path=companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll" >> "$GITHUB_OUTPUT"
+
+  # ---------------------------------------------------------------
+  # 2. Build .deb (Ubuntu/Debian)
+  # ---------------------------------------------------------------
+  build-deb:
+    runs-on: ubuntu-latest
+    needs: build-dll
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download companion DLL
+        run: |
+          mkdir -p companion-mod/ValheimLaunchIntent/bin/Release/net472
+          gh release download ${{ github.ref_name }} --repo ${{ github.repository }} -p "ValheimLaunchIntent.dll" -D companion-mod/ValheimLaunchIntent/bin/Release/net472 || true
+
+      - name: Install build tools
+        run: sudo apt-get update -y && sudo apt-get install -y dpkg-deb fakeroot
+
+      - name: Build .deb
+        run: ./scripts/build-deb.sh ${{ github.ref_name }}
+
+      - name: Upload .deb asset
+        run: |
+          DEB="dist/vm-mod-server-updater_${VERSION#v}_amd64.deb"
+          VERSION="${{ github.ref_name }}"
+          gh release upload "${{ github.ref_name }}" "$DEB" --clobber
+        env:
+          VERSION: ${{ github.ref_name }}
+
+  # ---------------------------------------------------------------
+  # 3. Build .rpm (RHEL/Fedora/openSUSE)
+  # ---------------------------------------------------------------
+  build-rpm:
+    runs-on: ubuntu-latest
+    needs: build-dll
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download companion DLL
+        run: |
+          mkdir -p companion-mod/ValheimLaunchIntent/bin/Release/net472
+          gh release download ${{ github.ref_name }} --repo ${{ github.repository }} -p "ValheimLaunchIntent.dll" -D companion-mod/ValheimLaunchIntent/bin/Release/net472 || true
+
+      - name: Install rpmbuild
+        run: sudo apt-get update -y && sudo apt-get install -y rpm
+
+      - name: Create source tarball
+        run: |
+          tar --exclude-vcs \
+              --exclude='__pycache__' --exclude='*.pyc' --exclude='.pytest_cache' \
+              --exclude='dist' --exclude='build' \
+              -czf "vm-mod-server-updater-${VERSION}.tar.gz" \
+              --transform "s,^\.,vm-mod-server-updater-${VERSION}," \
+              -C . \
+              src docs examples scripts companion-mod packaging PRODUCT.md DESIGN.md README.md pyproject.toml publi.sh TODO.md .github
+        env:
+          VERSION: ${{ github.ref_name }}
+
+      - name: Build .rpm
+        run: |
+          mkdir -p ~/rpmbuild/{SOURCES,SPECS,BUILD,RPMS,SRPMS}
+          cp "vm-mod-server-updater-${VERSION}.tar.gz" ~/rpmbuild/SOURCES/
+          cp packaging/rpm/SPECS/vm-mod-server-updater.spec ~/rpmbuild/SPECS/
+          rpmbuild -ba ~/rpmbuild/SPECS/vm-mod-server-updater.spec
+        env:
+          VERSION: ${{ github.ref_name }}
+
+      - name: Upload .rpm asset
+        run: |
+          RPM=$(find ~/rpmbuild/RPMS -name "*.rpm" | head -1)
+          gh release upload "${{ github.ref_name }}" "$RPM" --clobber
+
+  # ---------------------------------------------------------------
+  # 4. Build .exe (Windows, Inno Setup)
+  # ---------------------------------------------------------------
+  build-exe:
+    runs-on: windows-latest
+    needs: build-dll
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install customtkinter
+
+      - name: Download companion DLL
+        run: |
+          mkdir -p companion-mod\ValheimLaunchIntent\bin\Release\net472
+          gh release download ${{ github.ref_name }} --repo ${{ github.repository }} -p "ValheimLaunchIntent.dll" -D companion-mod\ValheimLaunchIntent\bin\Release\net472 || true
+
+      - name: Build .exe installer (Inno Setup)
+        run: |
+          iscc /Q packaging/windows/installer.iss
+        env:
+          MyAppVersion: ${{ github.ref_name }}
+
+      - name: Upload .exe asset
+        run: |
+          EXE=$(Get-ChildItem -Path dist -Filter "*setup.exe" | Select-Object -First 1).FullName
+          gh release upload "${{ github.ref_name }}" "$EXE" --clobber
+
+  # ---------------------------------------------------------------
+  # 5. Build .dmg (macOS)
+  # ---------------------------------------------------------------
+  build-dmg:
+    runs-on: macos-latest
+    needs: build-dll
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install customtkinter
+
+      - name: Download companion DLL
+        run: |
+          mkdir -p companion-mod/ValheimLaunchIntent/bin/Release/net472
+          gh release download ${{ github.ref_name }} --repo ${{ github.repository }} -p "ValheimLaunchIntent.dll" -D companion-mod/ValheimLaunchIntent/bin/Release/net472 || true
+
+      - name: Build .dmg
+        run: |
+          # Criar estrutura do app bundle
+          APP_ROOT="dist/vm-mod-server-updater.app"
+          rm -rf "$APP_ROOT"
+          mkdir -p "$APP_ROOT/Contents/MacOS"
+          mkdir -p "$APP_ROOT/Contents/Resources"
+          mkdir -p "$APP_ROOT/Contents/opt/vm-mod-server-updater"
+
+          # Copiar código Python
+          cp -a src "$APP_ROOT/Contents/opt/vm-mod-server-updater/"
+          cp -a pyproject.toml README.md DESIGN.md PRODUCT.md TODO.md "$APP_ROOT/Contents/opt/vm-mod-server-updater/"
+          for d in scripts companion-mod examples docs packaging; do
+            [ -d "$d" ] && cp -a "$d" "$APP_ROOT/Contents/opt/vm-mod-server-updater/"
+          done
+
+          # Wrapper shell para macOS
+          cat > "$APP_ROOT/Contents/MacOS/vm-mod-server-updater" <<'EOF'
+#!/bin/bash
+cd "$(dirname "$0")/../../../opt/vm-mod-server-updater"
+exec python3 -m vmms gui
+EOF
+          chmod +x "$APP_ROOT/Contents/MacOS/vm-mod-server-updater"
+
+          # Info.plist
+          cat > "$APP_ROOT/Contents/Info.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>VM Mod Server Updater</string>
+    <key>CFBundleDisplayName</key><string>VM Mod Server Updater</string>
+    <key>CFBundleIdentifier</key><string>dev.vm-mod-server-updater</string>
+    <key>CFBundleVersion</key><string>VERSION</string>
+    <key>CFBundleShortVersionString</key><string>VERSION</string>
+    <key>CFBundleExecutable</key><string>vm-mod-server-updater</string>
+    <key>CFBundleIconFile</key><string>logo.icns</string>
+</dict>
+</plist>
+EOF
+          sed -i '' "s/VERSION/${VERSION#v}/g" "$APP_ROOT/Contents/Info.plist"
+
+          # Criar .dmg
+          hdiutil create -volname "vm-mod-server-updater" -srcfolder "$APP_ROOT" -ov -format UDZO "dist/vm-mod-server-updater-${VERSION#v}.dmg"
+        env:
+          VERSION: ${{ github.ref_name }}
+
+      - name: Upload .dmg asset
+        run: |
+          DMG=$(ls dist/*.dmg | head -1)
+          gh release upload "${{ github.ref_name }}" "$DMG" --clobber

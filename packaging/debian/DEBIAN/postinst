@@ -1,20 +1,243 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
-log() { echo "[vmms] $*"; }
-warn() { echo "[vmms][warn] $*" >&2; }
+# postinst do vm-mod-server-updater (.deb)
+# - Descobre instalações do Valheim (Steam nativo, Flatpak, Snap)
+# - Pede ao usuário escolher onde instalar (se houver mais de 1)
+# - Baixa e instala o BepInEx na pasta do Valheim
+# - Coloca a DLL do companion mod na pasta plugins
+# - Configura o localconfig.vdf da Steam para abrir o launcher
 
-# Steam pode sobrescrever o localconfig.vdf se estiver aberta.
-if pgrep -x steam >/dev/null 2>&1 || pgrep -x steamwebhelper >/dev/null 2>&1; then
-  warn "Steam está em execução. Feche a Steam e rode: vm-mod-server-updater configure-steam"
-  warn "O pacote foi instalado; só falta configurar a opção de inicialização da Steam."
-  exit 0
+log() { echo "[vmms-postinst] $*"; }
+warn() { echo "[vmms-postinst][warn] $*" >&2; }
+
+APP_NAME="vm-mod-server-updater"
+APP_DIR="/opt/${APP_NAME}"
+BIN_NAME="vm-mod-server-updater"
+STEAM_APPID="892970"
+
+# ---------------------------------------------------------------------------
+# 1. Descobrir instalações do Valheim
+# ---------------------------------------------------------------------------
+discover_valheim() {
+    local found=()
+    local roots=(
+        "$HOME/.steam/debian-installation/steamapps/common/Valheim"
+        "$HOME/.steam/steam/steamapps/common/Valheim"
+        "$HOME/.local/share/Steam/steamapps/common/Valheim"
+        "$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common/Valheim"
+        "$HOME/snap/steam/common/.local/share/Steam/steamapps/common/Valheim"
+    )
+    # Também varrer libraryfolders.vdf de cada Steam
+    for steam_root in \
+        "$HOME/.steam/debian-installation" \
+        "$HOME/.steam/steam" \
+        "$HOME/.local/share/Steam" \
+        "$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam" \
+        "$HOME/snap/steam/common/.local/share/Steam"; do
+        local vdf="$steam_root/steamapps/libraryfolders.vdf"
+        if [ -f "$vdf" ]; then
+            while IFS= read -r line; do
+                # Extrair caminhos "path"        "/caminho/..."
+                local p
+                p=$(echo "$line" | grep -oP '"path"\s+"\K[^"]+' || true)
+                if [ -n "$p" ] && [ -d "$p/steamapps/common/Valheim" ]; then
+                    roots+=("$p/steamapps/common/Valheim")
+                fi
+            done < "$vdf"
+        fi
+    done
+
+    for r in "${roots[@]}"; do
+        if [ -d "$r" ] && [ -f "$r/valheim.x86_64" ] || [ -f "$r/valheim.exe" ]; then
+            # Já adicionado? evitar duplicatas
+            local already=0
+            for e in "${found[@]}"; do
+                if [ "$e" = "$r" ]; then already=1; break; fi
+            done
+            if [ "$already" -eq 0 ]; then
+                found+=("$r")
+            fi
+        fi
+    done
+
+    echo "${found[@]}"
+}
+
+# ---------------------------------------------------------------------------
+# 2. Baixar e instalar BepInEx (x64) numa pasta do Valheim
+# ---------------------------------------------------------------------------
+install_bepinex() {
+    local game_dir="$1"
+    local bepinex_dir="$game_dir/BepInEx"
+    local plugins_dir="$bepinex_dir/plugins"
+
+    if [ -d "$bepinex_dir" ]; then
+        log "BepInEx já existe em $bepinex_dir (pulando download)."
+    else
+        log "Baixando BepInEx 5.x para Valheim..."
+        local tmp_dir
+        tmp_dir=$(mktemp -d)
+        # BepInEx 5.4.21 para Valheim (Unity 2021, x64)
+        local bepinex_url="https://github.com/BepInEx/BepInEx/releases/download/v5.4.21/BepInEx_x64_5.4.21.0.zip"
+        if command -v wget >/dev/null 2>&1; then
+            wget -q "$bepinex_url" -O "$tmp_dir/bepinex.zip" || {
+                warn "Falha ao baixar BepInEx de $bepinex_url"
+                rm -rf "$tmp_dir"
+                return 1
+            }
+        else
+            warn "wget não disponível. Instale o BepInEx manualmente em $game_dir"
+            rm -rf "$tmp_dir"
+            return 1
+        fi
+
+        log "Extraindo BepInEx para $bepinex_dir..."
+        if command -v unzip >/dev/null 2>&1; then
+            unzip -o -q "$tmp_dir/bepinex.zip" -d "$game_dir"
+        else
+            warn "unzip não disponível. Instale o BepInEx manualmente."
+            rm -rf "$tmp_dir"
+            return 1
+        fi
+        rm -rf "$tmp_dir"
+    fi
+
+    mkdir -p "$plugins_dir"
+    echo "$plugins_dir"
+}
+
+# ---------------------------------------------------------------------------
+# 3. Instalar a DLL do companion mod na pasta plugins
+# ---------------------------------------------------------------------------
+install_mod_dll() {
+    local plugins_dir="$1"
+    local dll_name="ValheimLaunchIntent.dll"
+    local dll_src="/opt/${APP_NAME}/companion-mod/ValheimLaunchIntent/bin/Release/net472/${dll_name}"
+
+    if [ -f "$dll_src" ]; then
+        cp "$dll_src" "$plugins_dir/$dll_name"
+        log "DLL do companion mod instalada em $plugins_dir/$dll_name"
+    else
+        warn "DLL do companion mod não encontrada em $dll_src"
+        warn "Baixe a DLL da release do GitHub e coloque em $plugins_dir"
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# 4. Configurar Steam localconfig.vdf para abrir o launcher
+# ---------------------------------------------------------------------------
+configure_steam() {
+    local game_dir="$1"
+    # Encontrar localconfig.vdf da Steam (mesma raiz da instalação Steam)
+    local localconfig=""
+    local steam_roots=(
+        "$HOME/.steam/debian-installation"
+        "$HOME/.steam/steam"
+        "$HOME/.local/share/Steam"
+        "$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam"
+        "$HOME/snap/steam/common/.local/share/Steam"
+    )
+    for root in "${steam_roots[@]}"; do
+        if [ -f "$root/config/localconfig.vdf" ]; then
+            localconfig="$root/config/localconfig.vdf"
+            break
+        fi
+    done
+
+    if [ -z "$localconfig" ]; then
+        warn "localconfig.vdf da Steam não encontrado. Configure manualmente: vm-mod-server-updater configure-steam"
+        return 1
+    fi
+
+    # Backup
+    if [ ! -f "${localconfig}.vmms.bak" ]; then
+        cp "$localconfig" "${localconfig}.vmms.bak"
+        log "Backup do localconfig.vdf: ${localconfig}.vmms.bak"
+    fi
+
+    local launch_opt="/usr/bin/${BIN_NAME} steam-intercept %command%"
+    log "Configurando Steam Launch Options para Valheim (appid ${STEAM_APPID}): $launch_opt"
+
+    # O localconfig.vdf é um arquivo texto com chaves/valores. Inserimos ou atualizamos
+    # "LaunchOptions" dentro da seção do appid 892970.
+    # Estratégia simples: usar o próprio comando do app para fazer isso (mais confiável).
+    /usr/bin/${BIN_NAME} configure-steam --game-dir "$game_dir" || {
+        warn "Falha ao configurar Steam automaticamente. Rode: vm-mod-server-updater configure-steam"
+        return 1
+    }
+
+    return 0
+}
+
+# ---------------------------------------------------------------------------
+# 5. Escolher instalação (se houver mais de 1)
+# ---------------------------------------------------------------------------
+choose_installation() {
+    local found=("$@")
+    local count=${#found[@]}
+
+    if [ "$count" -eq 0 ]; then
+        warn "Nenhuma instalação do Valheim encontrada."
+        return 1
+    fi
+
+    if [ "$count" -eq 1 ]; then
+        echo "${found[0]}"
+        return 0
+    fi
+
+    # Mais de 1: tentar exibir seletor gráfico (zenity) se houver display
+    if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+        if command -v zenity >/dev/null 2>&1; then
+            local choice
+            choice=$(zenity --list --title="Selecionar instalação do Valheim" \
+                --text="Onde instalar o vm-mod-server-updater?" \
+                --column="Caminho" "${found[@]}" 2>/dev/null) || true
+            if [ -n "$choice" ]; then
+                echo "$choice"
+                return 0
+            fi
+        fi
+    fi
+
+    # Fallback: escolher a primeira e avisar
+    warn "Mais de uma instalação do Valheim encontrada. Usando a primeira: ${found[0]}"
+    echo "${found[0]}"
+    return 0
+}
+
+# ---------------------------------------------------------------------------
+# MAIN
+# ---------------------------------------------------------------------------
+log "Iniciando pós-instalação do ${APP_NAME}..."
+
+# Descobrir instalações
+mapfile -t FOUND < <(discover_valheim)
+
+GAME_DIR=""
+if [ ${#FOUND[@]} -gt 0 ]; then
+    GAME_DIR=$(choose_installation "${FOUND[@]}")
+    log "Valheim selecionado: $GAME_DIR"
+else
+    warn "Nenhuma instalação do Valheim encontrada automaticamente."
+    warn "Após a instalação, rode: vm-mod-server-updater set-valheim <caminho>"
 fi
 
-log "Configurando opções de inicialização da Steam (Valheim 892970) para os perfis Steam encontrados..."
-/usr/bin/vm-mod-server-updater configure-steam || warn "Falha ao configurar automaticamente. Rode: vm-mod-server-updater configure-steam"
+if [ -n "$GAME_DIR" ]; then
+    # Instalar BepInEx
+    PLUGINS_DIR=$(install_bepinex "$GAME_DIR") || true
 
-log "Instalação concluída."
-log "Abrir GUI: vm-mod-server-updater gui"
-log "Ao clicar em Jogar no Valheim na Steam, o pre-launcher deve abrir (se a Steam foi configurada)."
+    # Instalar DLL do mod
+    if [ -n "${PLUGINS_DIR:-}" ]; then
+        install_mod_dll "$PLUGINS_DIR"
+    fi
+
+    # Configurar Steam
+    configure_steam "$GAME_DIR" || true
+fi
+
+log "Pós-instalação concluída."
+log "Abrir GUI: ${BIN_NAME} gui"
+log "Configurar Steam (se necessário): ${BIN_NAME} configure-steam"
 exit 0
