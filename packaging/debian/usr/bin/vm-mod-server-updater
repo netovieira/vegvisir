@@ -1,3 +1,0 @@
-#!/usr/bin/env bash
-export PYTHONPATH="/opt/vm-mod-server-updater/src${PYTHONPATH:+:$PYTHONPATH}"
-exec /usr/bin/python3 -m vmms "$@"
