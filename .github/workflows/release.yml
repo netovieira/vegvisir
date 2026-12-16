@@ -150,18 +150,17 @@ jobs:
                 { from: "../companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll", to: "companion/ValheimLaunchIntent.dll" },
                 { from: "../scripts", to: "scripts", filter: ["steam-intercept.sh", "steam-intercept.bat"] }
               ],
-              win: { target: ["nsis"] },
-              linux: { target: ["deb", "AppImage"], category: "Game", executableName: "vegvisir", maintainer: "Anthero Vieira Neto <antherovn@gmail.com>", desktop: { Name: "Instalar Vegvisir", Comment: "Instala e atualiza o Vegvisir no Valheim e no servidor dedicado", Categories: "Game;" } },
+              win: { target: ["nsis"], icon: "build/icon.png" },
+              linux: { target: ["deb", "AppImage"], category: "Game", executableName: "vegvisir", maintainer: "Anthero Vieira Neto <antherovn@gmail.com>", icon: "build/icon.png", desktop: { Name: "Instalar Vegvisir", Comment: "Instala e atualiza o Vegvisir no Valheim e no servidor dedicado", Categories: "Game;" } },
               deb: { depends: ["python3"], packageName: "vegvisir", afterInstall: "build/after-install.sh" },
-              mac: { target: ["dmg", "pkg"], category: "public.app-category.games" }
+              mac: { target: ["dmg", "pkg"], category: "public.app-category.games", icon: "build/icon.png" }
             });
-            // Icones ainda nao existem no repo; sem isso o NSIS/mac quebram.
-            for (const k of ["win","mac","linux","nsis"]) {
-              if (p.build[k]) { delete p.build[k].icon; delete p.build[k].installerIcon; delete p.build[k].uninstallerIcon; }
-            }
+            // Icone gerado de build/make-icon.py; builder gera ico/icns do PNG.
+            if (p.build.nsis) { delete p.build.nsis.installerIcon; delete p.build.nsis.uninstallerIcon; }
             fs.writeFileSync("package.json", JSON.stringify(p, null, 2));
           '
           mkdir -p build
+          python3 build/make-icon.py || python build/make-icon.py
           cat > build/after-install.sh <<'EOS'
           #!/bin/sh
           set -e
