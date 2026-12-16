@@ -163,36 +163,11 @@ jobs:
           '
           mkdir -p build
           python3 build/make-icon.py || python build/make-icon.py
-          cat > build/after-install.sh <<'EOS'
-          #!/bin/sh
-          # Pós-instalação do .deb: sandbox do Electron precisa root:root 4755,
-          # senão o app aborta quieto ao clicar no ícone (setuid_sandbox_host).
-          set -e
-          SANDBOX="/opt/Vegvisir/chrome-sandbox"
-          if [ -f "$SANDBOX" ]; then
-            chown root:root "$SANDBOX"
-            chmod 4755 "$SANDBOX"
-          fi
-
-          # Reinstalar precisa restaurar o item do menu. A opção "remover atalho"
-          # do instalador cria um override oculto na home; apt remove não apaga
-          # esse arquivo, então ele continuaria escondendo o .desktop do sistema.
-          getent passwd | cut -d: -f6 | sort -u | while IFS= read -r home_dir; do
-            override="$home_dir/.local/share/applications/vegvisir.desktop"
-            if [ -f "$override" ] \
-              && grep -Eq '^(NoDisplay|Hidden)=true$' "$override" \
-              && grep -Eq '^Name=(Instalar )?Vegvisir$' "$override"; then
-              rm -f "$override"
-            fi
-          done
-
-          if command -v update-desktop-database >/dev/null 2>&1; then
-            update-desktop-database -q /usr/share/applications || true
-          fi
-          if command -v gtk-update-icon-cache >/dev/null 2>&1; then
-            gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
-          fi
-          EOS
+          # after-install.sh é fonte única no repo privado (electron/build/).
+          # NÃO gerar/sobrescrever aqui: uma cópia neste workflow já ficou
+          # antiga (só sandbox) e apagou a limpeza do override oculto do
+          # menu, quebrando a restauração do item ao reinstalar o .deb.
+          test -f build/after-install.sh || { echo "electron/build/after-install.sh ausente no repo privado"; exit 1; }
           chmod +x build/after-install.sh
       - name: Instalar dependências
         shell: bash
