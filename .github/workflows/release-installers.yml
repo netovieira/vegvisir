@@ -59,7 +59,31 @@ jobs:
           gh release upload ${{ github.ref_name }} dist/vm-mod-server-updater_${VERSION#v}_amd64.deb --clobber
 
   # ---------------------------------------------------------------
-  # 3. Build .exe (Windows, Inno Setup)
+  # 3. Build .rpm (RHEL/Fedora)
+  # ---------------------------------------------------------------
+  build-rpm:
+    needs: build-dll
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: netovieira/vm-mod-server-updater
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      - name: Install tools
+        run: sudo apt-get update -y && sudo apt-get install -y rpm
+      - name: Make scripts executable
+        run: chmod +x scripts/build-rpm.sh
+      - name: Build .rpm
+        run: ./scripts/build-rpm.sh ${{ github.ref_name }}
+      - name: Upload .rpm
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          RPM=$(find dist -name "*.rpm" | head -1)
+          gh release upload ${{ github.ref_name }} "$RPM" --clobber
+
+  # ---------------------------------------------------------------
+  # 4. Build .exe (Windows, Inno Setup)
   # ---------------------------------------------------------------
   build-exe:
     needs: build-dll
