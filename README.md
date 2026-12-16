@@ -8,6 +8,8 @@
 [![Última atualização](https://img.shields.io/github/release-date/netovieira/vm-mod-server-updater-releases?style=for-the-badge&label=atualizado%20em&color=0f766e)](https://github.com/netovieira/vm-mod-server-updater-releases/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/netovieira/vm-mod-server-updater-releases/total?style=for-the-badge&label=downloads&color=334155)](https://github.com/netovieira/vm-mod-server-updater-releases/releases)
 
+**[🌐 Site do Vegvísir](https://netovieira.github.io/vegvisir/)**
+
 **[⬇️ Baixar a versão mais recente](https://github.com/netovieira/vm-mod-server-updater-releases/releases/latest)**
 
 </div>
