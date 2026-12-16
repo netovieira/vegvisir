@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import customtkinter as ctk
+from PIL import Image
 from tkinter import messagebox
 
 from ..characters import detect_characters
@@ -47,6 +48,15 @@ PALETTE = {
     "border": "#334155",
 }
 
+ASSETS_DIR = Path(__file__).resolve().parents[3] / "assets"
+
+
+def _load_asset(name: str, size: tuple[int, int]) -> ctk.CTkImage | None:
+    p = ASSETS_DIR / name
+    if not p.exists():
+        return None
+    return ctk.CTkImage(light_image=Image.open(p), size=size)
+
 
 @dataclass
 class UiEvent:
@@ -67,6 +77,14 @@ class App(ctk.CTk):
         self._busy = False
         self._selected_id: str | None = None
 
+        # Carregar assets
+        self._logo_img = _load_asset("logo.png", (64, 64))
+        self._icon_enter = _load_asset("icon_enter.png", (20, 20))
+        self._icon_sync = _load_asset("icon_sync.png", (20, 20))
+        self._icon_ok = _load_asset("icon_ok.png", (16, 16))
+        self._icon_warn = _load_asset("icon_warn.png", (16, 16))
+        self._icon_error = _load_asset("icon_error.png", (16, 16))
+
         self._build_layout()
         self._load_catalog()
         self.after(120, self._pump)
@@ -77,12 +95,19 @@ class App(ctk.CTk):
         self.sidebar.pack(side="left", fill="y", padx=0, pady=0)
         self.sidebar.pack_propagate(False)
 
-        self._logo = ctk.CTkLabel(
-            self.sidebar,
-            text="VMMS",
-            font=ctk.CTkFont(family="Segoe UI", size=32, weight="bold"),
-            text_color=PALETTE["accent"],
-        )
+        if self._logo_img:
+            self._logo = ctk.CTkLabel(
+                self.sidebar,
+                image=self._logo_img,
+                text="",
+            )
+        else:
+            self._logo = ctk.CTkLabel(
+                self.sidebar,
+                text="VMMS",
+                font=ctk.CTkFont(family="Segoe UI", size=32, weight="bold"),
+                text_color=PALETTE["accent"],
+            )
         self._logo.pack(pady=(32, 8))
 
         ctk.CTkLabel(
@@ -276,6 +301,8 @@ class App(ctk.CTk):
         self.sync_button = ctk.CTkButton(
             bottom,
             text="Sincronizar Selecionados",
+            image=self._icon_sync,
+            compound="left",
             fg_color=PALETTE["surface"],
             hover_color=PALETTE["surface_hover"],
             border_width=1,
@@ -290,6 +317,8 @@ class App(ctk.CTk):
         self.enter_button = ctk.CTkButton(
             bottom,
             text="Entrar Agora",
+            image=self._icon_enter,
+            compound="left",
             fg_color=PALETTE["accent"],
             hover_color=PALETTE["accent_hover"],
             text_color=PALETTE["ink"],
@@ -343,9 +372,11 @@ class App(ctk.CTk):
             stp = state_path(s.id)
             status = "Sem state"
             status_color = PALETTE["muted"]
+            status_icon = self._icon_error
             if stp.exists():
                 status = "Sincronizado"
                 status_color = PALETTE["success"]
+                status_icon = self._icon_ok
 
             row = ctk.CTkFrame(self.server_list, fg_color=PALETTE["panel"], corner_radius=8)
             row.pack(fill="x", pady=4, padx=2)
@@ -417,6 +448,8 @@ class App(ctk.CTk):
             status_label = ctk.CTkLabel(
                 row,
                 text=status,
+                image=status_icon,
+                compound="left",
                 font=ctk.CTkFont(size=11, weight="bold"),
                 text_color=status_color,
                 anchor="e",
