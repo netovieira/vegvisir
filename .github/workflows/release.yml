@@ -155,6 +155,10 @@ jobs:
               deb: { depends: ["python3"], packageName: "vegvisir", afterInstall: "build/after-install.sh" },
               mac: { target: ["dmg", "pkg"], category: "public.app-category.games" }
             });
+            // Icones ainda nao existem no repo; sem isso o NSIS/mac quebram.
+            for (const k of ["win","mac","linux","nsis"]) {
+              if (p.build[k]) { delete p.build[k].icon; delete p.build[k].installerIcon; delete p.build[k].uninstallerIcon; }
+            }
             fs.writeFileSync("package.json", JSON.stringify(p, null, 2));
           '
           mkdir -p build
