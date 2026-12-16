@@ -136,6 +136,8 @@ jobs:
           node -e '
             const fs = require("fs");
             const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            p.author = { name: "Anthero Vieira Neto", email: "antherovn@gmail.com" };
+            p.homepage = "https://github.com/netovieira/vm-mod-server-updater-releases";
             p.build = Object.assign({}, p.build, {
               appId: "io.github.netovieira.vegvisir",
               productName: "Vegvisir",
@@ -148,7 +150,7 @@ jobs:
                 { from: "../scripts", to: "scripts", filter: ["steam-intercept.sh", "steam-intercept.bat"] }
               ],
               win: { target: ["nsis"] },
-              linux: { target: ["deb", "AppImage"], category: "Game" },
+              linux: { target: ["deb", "AppImage"], category: "Game", maintainer: "Anthero Vieira Neto <antherovn@gmail.com>" },
               deb: { depends: ["python3"] },
               mac: { target: ["dmg", "pkg"], category: "public.app-category.games" }
             });
