@@ -185,6 +185,14 @@ jobs:
         run: |
           npm run build
           npx electron-builder ${{ matrix.builder_flag }} --publish never
+          # Copias com nome FIXO (sem versao): permitem link direto estavel
+          # releases/latest/download/Vegvisir-win-x64.exe etc. no README,
+          # sem quebrar a cada nova versao.
+          for f in release/Vegvisir-*-win-x64.exe; do [ -f "$f" ] && cp "$f" release/Vegvisir-win-x64.exe; done
+          for f in release/Vegvisir-*-linux-amd64.deb; do [ -f "$f" ] && cp "$f" release/Vegvisir-linux-amd64.deb; done
+          for f in release/Vegvisir-*-linux-x86_64.AppImage; do [ -f "$f" ] && cp "$f" release/Vegvisir-linux-x86_64.AppImage; done
+          for f in release/Vegvisir-*-mac-*.dmg; do [ -f "$f" ] && cp "$f" release/Vegvisir-mac.dmg; done
+          for f in release/Vegvisir-*-mac-*.pkg; do [ -f "$f" ] && cp "$f" release/Vegvisir-mac.pkg; done
           ls -la release/
       - uses: actions/upload-artifact@v4
         with:
