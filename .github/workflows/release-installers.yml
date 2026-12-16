@@ -30,7 +30,7 @@ jobs:
         run: dotnet build -c Release
       - name: Upload DLL as release asset
         run: |
-          gh release upload ${{ github.ref_name }} companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll --clobber
+          gh release upload ${{ github.ref_name }} --repo netovieira/vm-mod-server-updater-releases companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll --clobber
 
   # ---------------------------------------------------------------
   # 2. Build .deb (Ubuntu/Debian) - paralelo depois da DLL
@@ -46,7 +46,7 @@ jobs:
         run: ./scripts/build-deb.sh ${{ github.ref_name }}
       - name: Upload .deb
         run: |
-          gh release upload ${{ github.ref_name }} dist/vm-mod-server-updater_${VERSION#v}_amd64.deb --clobber
+          gh release upload ${{ github.ref_name }} --repo netovieira/vm-mod-server-updater-releases dist/vm-mod-server-updater_${VERSION#v}_amd64.deb --clobber
         env:
           VERSION: ${{ github.ref_name }}
 
@@ -65,7 +65,7 @@ jobs:
       - name: Upload .rpm
         run: |
           RPM=$(find dist -name "*.rpm" | head -1)
-          gh release upload ${{ github.ref_name }} "$RPM" --clobber
+          gh release upload ${{ github.ref_name }} --repo netovieira/vm-mod-server-updater-releases "$RPM" --clobber
 
   # ---------------------------------------------------------------
   # 4. Build .exe (Windows, Inno Setup) - paralelo
@@ -78,7 +78,7 @@ jobs:
       - name: Download DLL (para embalar no installer)
         run: |
           mkdir -p companion-mod\ValheimLaunchIntent\bin\Release\net472
-          gh release download ${{ github.ref_name }} --repo ${{ github.repository }} -p "ValheimLaunchIntent.dll" -D companion-mod\ValheimLaunchIntent\bin\Release\net472 || true
+          gh release download ${{ github.ref_name }} --repo netovieira/vm-mod-server-updater-releases -p "ValheimLaunchIntent.dll" -D companion-mod\ValheimLaunchIntent\bin\Release\net472 || true
       - name: Build .exe (Inno Setup)
         run: |
           iscc /Q packaging/windows/installer.iss
@@ -87,7 +87,7 @@ jobs:
       - name: Upload .exe
         run: |
           $EXE = Get-ChildItem -Path dist -Filter "*setup.exe" | Select-Object -First 1
-          gh release upload ${{ github.ref_name }} "$($EXE.FullName)" --clobber
+          gh release upload ${{ github.ref_name }} --repo netovieira/vm-mod-server-updater-releases "$($EXE.FullName)" --clobber
 
   # ---------------------------------------------------------------
   # 5. Build .dmg (macOS) - paralelo
@@ -102,4 +102,4 @@ jobs:
       - name: Upload .dmg
         run: |
           DMG=$(ls dist/*.dmg | head -1)
-          gh release upload ${{ github.ref_name }} "$DMG" --clobber
+          gh release upload ${{ github.ref_name }} --repo netovieira/vm-mod-server-updater-releases "$DMG" --clobber
