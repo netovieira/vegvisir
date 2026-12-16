@@ -40,7 +40,7 @@ cp "$ROOT/packaging/rpm/SPECS/vm-mod-server-updater.spec" ~/rpmbuild/SPECS/
 sed -i "s/^Version:.*/Version:        $VERSION/" ~/rpmbuild/SPECS/vm-mod-server-updater.spec
 
 # Build
-rpmbuild -ba ~/rpmbuild/SPECS/vm-mod-server-updater.spec
+rpmbuild -bb ~/rpmbuild/SPECS/vm-mod-server-updater.spec
 
 # Encontrar o RPM gerado
 RPM=$(find ~/rpmbuild/RPMS -name "*.rpm" | head -1)

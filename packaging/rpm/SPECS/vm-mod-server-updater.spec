@@ -6,10 +6,6 @@ License:        MIT
 URL:            https://github.com/netovieira/vm-mod-server-updater
 Source0:        %{name}-%{version}.tar.gz
 BuildArch:      x86_64
-%global _debuginfo_packages %{nil}
-%define __debug_package %{nil}
-%define __os_install_post %{nil}
-%define __spec_install_post %{nil}
 Requires:       python3 >= 3.10
 Requires:       python3-tkinter
 Requires:       wget
