@@ -5,6 +5,9 @@ description = "Valheim pre-launcher & mod sync manager"
 requires-python = ">=3.11"
 readme = "README.md"
 license = {text = "MIT"}
+dependencies = [
+    "customtkinter>=5.2.0",
+]
 
 [project.scripts]
 vmms = "vmms.__main__:main"

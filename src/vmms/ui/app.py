@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import json
 import queue
 import threading
-import tkinter as tk
 from dataclasses import dataclass
 from pathlib import Path
-from tkinter import messagebox, ttk
 from typing import Any
+
+import customtkinter as ctk
+from tkinter import messagebox
 
 from ..characters import detect_characters
 from ..config import AppConfig
@@ -27,16 +29,22 @@ from ..platform import (
 from ..servers import ServerCatalog, load_servers, save_servers
 from ..sync import sync_server
 
+ctk.set_appearance_mode("dark")
+ctk.set_default_color_theme("blue")
+
 PALETTE = {
-    "bg": "#101a1e",
-    "panel": "#14242a",
-    "panel2": "#182a31",
-    "ink": "#d8e6e8",
-    "muted": "#8fa7ad",
-    "teal": "#72d2b8",
-    "amber": "#e6b860",
-    "red": "#e2776b",
-    "line": "#2a4149",
+    "bg": "#0f172a",
+    "surface": "#1e293b",
+    "surface_hover": "#334155",
+    "panel": "#1e293b",
+    "ink": "#f8fafc",
+    "muted": "#94a3b8",
+    "accent": "#d97706",
+    "accent_hover": "#b45309",
+    "success": "#22c55e",
+    "warning": "#eab308",
+    "danger": "#ef4444",
+    "border": "#334155",
 }
 
 
@@ -46,126 +54,413 @@ class UiEvent:
     payload: Any
 
 
-class App(tk.Tk):
+class App(ctk.CTk):
     def __init__(self) -> None:
         super().__init__()
-        self.title("vm-mod-server-updater — Pre-Launcher")
-        self.geometry("1180x720")
-        self.minsize(980, 620)
-        self.configure(bg=PALETTE["bg"])
+        self.title("vm-mod-server-updater — Valheim Pre-Launcher")
+        self.geometry("1280x800")
+        self.minsize(1000, 650)
+        self.configure(fg_color=PALETTE["bg"])
+
         self.queue: queue.Queue[UiEvent] = queue.Queue()
         self.catalog: ServerCatalog | None = None
         self._busy = False
         self._selected_id: str | None = None
-        self._build_style()
+
         self._build_layout()
         self._load_catalog()
         self.after(120, self._pump)
 
-    def _build_style(self) -> None:
-        style = ttk.Style(self)
-        try:
-            style.theme_use("clam")
-        except tk.TclError:
-            pass
-        style.configure("TFrame", background=PALETTE["bg"])
-        style.configure("Panel.TFrame", background=PALETTE["panel"])
-        style.configure("Panel2.TFrame", background=PALETTE["panel2"])
-        style.configure("TLabel", background=PALETTE["bg"], foreground=PALETTE["ink"], font=("Segoe UI", 10))
-        style.configure("Panel.TLabel", background=PALETTE["panel"], foreground=PALETTE["ink"], font=("Segoe UI", 10))
-        style.configure("Muted.TLabel", background=PALETTE["panel"], foreground=PALETTE["muted"], font=("Segoe UI", 9))
-        style.configure("Title.TLabel", background=PALETTE["bg"], foreground=PALETTE["ink"], font=("Segoe UI Semibold", 16))
-        style.configure("Status.TLabel", background=PALETTE["panel"], foreground=PALETTE["muted"], font=("Segoe UI", 9))
-        style.configure("TButton", background=PALETTE["panel2"], foreground=PALETTE["ink"], padding=8)
-        style.map("TButton", background=[("active", PALETTE["line"])])
-        style.configure("Primary.TButton", background=PALETTE["teal"], foreground=PALETTE["bg"], font=("Segoe UI Semibold", 10))
-        style.map("Primary.TButton", background=[("active", "#8fe0c8")])
-        style.configure("Danger.TButton", background=PALETTE["red"], foreground=PALETTE["bg"])
-        style.configure("TCheckbutton", background=PALETTE["panel"], foreground=PALETTE["ink"])
-        style.configure("Treeview", background=PALETTE["panel2"], fieldbackground=PALETTE["panel2"], foreground=PALETTE["ink"], rowheight=30, borderwidth=0)
-        style.configure("Treeview.Heading", background=PALETTE["panel"], foreground=PALETTE["muted"], font=("Segoe UI", 9, "bold"))
-        style.map("Treeview", background=[("selected", PALETTE["line"])])
-        style.configure("Vertical.TScrollbar", background=PALETTE["panel"], troughcolor=PALETTE["bg"])
-
     def _build_layout(self) -> None:
-        # Top status strip
-        top = ttk.Frame(self, style="Panel.TFrame", padding=(16, 10))
-        top.pack(fill="x")
-        ttk.Label(top, text="vm-mod-server-updater", style="Title.TLabel").pack(side="left")
-        self.status_label = ttk.Label(top, text="", style="Status.TLabel")
-        self.status_label.pack(side="left", padx=18)
-        ttk.Button(top, text="Configurar Steam", command=self._configure_steam).pack(side="right", padx=4)
-        ttk.Button(top, text="Instalação Valheim", command=self._choose_valheim).pack(side="right", padx=4)
+        # Sidebar
+        self.sidebar = ctk.CTkFrame(self, fg_color=PALETTE["surface"], width=280, corner_radius=0)
+        self.sidebar.pack(side="left", fill="y", padx=0, pady=0)
+        self.sidebar.pack_propagate(False)
 
-        main = ttk.Frame(self, padding=(12, 12))
-        main.pack(fill="both", expand=True)
-        main.columnconfigure(0, weight=3)
-        main.columnconfigure(1, weight=2)
-        main.rowconfigure(0, weight=1)
+        self._logo = ctk.CTkLabel(
+            self.sidebar,
+            text="VMMS",
+            font=ctk.CTkFont(family="Segoe UI", size=32, weight="bold"),
+            text_color=PALETTE["accent"],
+        )
+        self._logo.pack(pady=(32, 8))
 
-        left = ttk.Frame(main, style="Panel.TFrame", padding=10)
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
-        left.rowconfigure(1, weight=1)
-        left.columnconfigure(0, weight=1)
+        ctk.CTkLabel(
+            self.sidebar,
+            text="Valheim Pre-Launcher",
+            font=ctk.CTkFont(size=13, weight="bold"),
+            text_color=PALETTE["ink"],
+        ).pack(pady=(0, 24))
 
-        hdr = ttk.Frame(left, style="Panel.TFrame")
-        hdr.grid(row=0, column=0, sticky="ew", pady=(0, 8))
-        ttk.Label(hdr, text="Servidores", style="Panel.TLabel", font=("Segoe UI Semibold", 12)).pack(side="left")
-        ttk.Button(hdr, text="Adicionar", command=self._add_server).pack(side="right")
+        self.server_scroll = ctk.CTkScrollableFrame(
+            self.sidebar, fg_color="transparent", scrollbar_button_color=PALETTE["surface_hover"]
+        )
+        self.server_scroll.pack(fill="both", expand=True, padx=12, pady=(0, 12))
 
-        columns = ("name", "enabled", "target", "character", "status")
-        self.tree = ttk.Treeview(left, columns=columns, show="headings", selectmode="browse")
-        for col, text, width in [
-            ("name", "Servidor", 220),
-            ("enabled", "Sync", 70),
-            ("target", "Alvo", 70),
-            ("character", "Personagem", 140),
-            ("status", "Estado", 160),
-        ]:
-            self.tree.heading(col, text=text)
-            self.tree.column(col, width=width, anchor="w")
-        self.tree.grid(row=1, column=0, sticky="nsew")
-        self.tree.bind("<<TreeviewSelect>>", self._on_select)
-        self.tree.bind("<Double-1>", self._on_double_click)
-        scroll = ttk.Scrollbar(left, orient="vertical", command=self.tree.yview)
-        scroll.grid(row=1, column=1, sticky="ns")
-        self.tree.configure(yscrollcommand=scroll.set)
+        ctk.CTkButton(
+            self.sidebar,
+            text="+ Adicionar Servidor",
+            fg_color=PALETTE["accent"],
+            hover_color=PALETTE["accent_hover"],
+            text_color=PALETTE["ink"],
+            font=ctk.CTkFont(size=13, weight="bold"),
+            command=self._add_server,
+            height=40,
+        ).pack(fill="x", padx=12, pady=(0, 12))
 
-        right = ttk.Frame(main, style="Panel.TFrame", padding=12)
-        right.grid(row=0, column=1, sticky="nsew")
-        right.columnconfigure(0, weight=1)
+        ctk.CTkButton(
+            self.sidebar,
+            text="Configurar Steam",
+            fg_color="transparent",
+            hover_color=PALETTE["surface_hover"],
+            border_width=1,
+            border_color=PALETTE["border"],
+            text_color=PALETTE["muted"],
+            font=ctk.CTkFont(size=12),
+            command=self._configure_steam,
+            height=36,
+        ).pack(fill="x", padx=12, pady=4)
 
-        ttk.Label(right, text="Detalhes do servidor", style="Panel.TLabel", font=("Segoe UI Semibold", 12)).grid(row=0, column=0, sticky="w", pady=(0, 10))
-        self.detail_name = ttk.Label(right, text="—", style="Panel.TLabel", font=("Segoe UI Semibold", 14))
-        self.detail_name.grid(row=1, column=0, sticky="w")
-        self.detail_meta = ttk.Label(right, text="", style="Muted.TLabel", justify="left")
-        self.detail_meta.grid(row=2, column=0, sticky="w", pady=(4, 10))
+        ctk.CTkButton(
+            self.sidebar,
+            text="Instalação Valheim",
+            fg_color="transparent",
+            hover_color=PALETTE["surface_hover"],
+            border_width=1,
+            border_color=PALETTE["border"],
+            text_color=PALETTE["muted"],
+            font=ctk.CTkFont(size=12),
+            command=self._choose_valheim,
+            height=36,
+        ).pack(fill="x", padx=12, pady=(4, 24))
 
-        ttk.Label(right, text="Personagem", style="Panel.TLabel").grid(row=3, column=0, sticky="w")
-        self.char_var = tk.StringVar()
-        self.char_combo = ttk.Combobox(right, textvariable=self.char_var, state="normal")
-        self.char_combo.grid(row=4, column=0, sticky="ew", pady=(2, 10))
+        # Main content
+        self.main = ctk.CTkFrame(self, fg_color=PALETTE["bg"])
+        self.main.pack(side="right", fill="both", expand=True, padx=24, pady=24)
 
-        ttk.Label(right, text="Manifesto / estado", style="Panel.TLabel").grid(row=5, column=0, sticky="w")
-        self.manifest_text = tk.Text(right, height=8, bg=PALETTE["panel2"], fg=PALETTE["ink"], insertbackground=PALETTE["ink"], relief="flat", font=("Consolas", 9))
-        self.manifest_text.grid(row=6, column=0, sticky="nsew", pady=(2, 10))
-        right.rowconfigure(6, weight=1)
+        # Top bar
+        top = ctk.CTkFrame(self.main, fg_color="transparent")
+        top.pack(fill="x", pady=(0, 20))
 
-        ttk.Label(right, text="Log", style="Panel.TLabel").grid(row=7, column=0, sticky="w")
-        self.log_text = tk.Text(right, height=6, bg=PALETTE["panel2"], fg=PALETTE["muted"], insertbackground=PALETTE["ink"], relief="flat", font=("Consolas", 9))
-        self.log_text.grid(row=8, column=0, sticky="nsew")
-        right.rowconfigure(8, weight=1)
+        self.title_label = ctk.CTkLabel(
+            top,
+            text="Gerenciar Servidores",
+            font=ctk.CTkFont(size=24, weight="bold"),
+            text_color=PALETTE["ink"],
+        )
+        self.title_label.pack(side="left")
 
-        bottom = ttk.Frame(self, style="Panel.TFrame", padding=(12, 10))
-        bottom.pack(fill="x")
-        self.sync_button = ttk.Button(bottom, text="Sincronizar selecionados", command=self._sync_selected)
-        self.sync_button.pack(side="left", padx=(0, 8))
-        self.enter_button = ttk.Button(bottom, text="Entrar agora", style="Primary.TButton", command=self._enter_now)
-        self.enter_button.pack(side="left", padx=(0, 8))
-        ttk.Button(bottom, text="Definir alvo", command=self._set_target).pack(side="left", padx=(0, 8))
-        ttk.Button(bottom, text="Steam launch options", command=self._show_steam_options).pack(side="left")
-        self.progress = ttk.Progressbar(bottom, mode="indeterminate", length=160)
-        self.progress.pack(side="right")
+        self.status_label = ctk.CTkLabel(
+            top,
+            text="",
+            font=ctk.CTkFont(size=12),
+            text_color=PALETTE["muted"],
+        )
+        self.status_label.pack(side="right")
+
+        # Content grid
+        content = ctk.CTkFrame(self.main, fg_color="transparent")
+        content.pack(fill="both", expand=True)
+        content.columnconfigure(0, weight=3)
+        content.columnconfigure(1, weight=2)
+        content.rowconfigure(0, weight=1)
+
+        # Left: server list
+        self.left_panel = ctk.CTkFrame(content, fg_color=PALETTE["surface"], corner_radius=12)
+        self.left_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
+        self.left_panel.rowconfigure(1, weight=1)
+        self.left_panel.columnconfigure(0, weight=1)
+
+        list_hdr = ctk.CTkFrame(self.left_panel, fg_color="transparent")
+        list_hdr.grid(row=0, column=0, sticky="ew", padx=16, pady=(16, 12))
+        list_hdr.columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            list_hdr,
+            text="Servidores",
+            font=ctk.CTkFont(size=16, weight="bold"),
+            text_color=PALETTE["ink"],
+        ).grid(row=0, column=0, sticky="w")
+
+        self.server_list = ctk.CTkScrollableFrame(
+            self.left_panel, fg_color="transparent", scrollbar_button_color=PALETTE["surface_hover"]
+        )
+        self.server_list.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 16))
+        self.server_list.columnconfigure(0, weight=1)
+
+        # Right: details
+        self.right_panel = ctk.CTkFrame(content, fg_color=PALETTE["surface"], corner_radius=12)
+        self.right_panel.grid(row=0, column=1, sticky="nsew")
+        self.right_panel.columnconfigure(0, weight=1)
+
+        self.detail_name = ctk.CTkLabel(
+            self.right_panel,
+            text="Selecione um servidor",
+            font=ctk.CTkFont(size=20, weight="bold"),
+            text_color=PALETTE["ink"],
+        )
+        self.detail_name.pack(anchor="w", padx=24, pady=(24, 4))
+
+        self.detail_meta = ctk.CTkLabel(
+            self.right_panel,
+            text="",
+            font=ctk.CTkFont(size=13),
+            text_color=PALETTE["muted"],
+            justify="left",
+        )
+        self.detail_meta.pack(anchor="w", padx=24, pady=(0, 20))
+
+        # Character
+        ctk.CTkLabel(
+            self.right_panel,
+            text="Personagem",
+            font=ctk.CTkFont(size=13, weight="bold"),
+            text_color=PALETTE["ink"],
+        ).pack(anchor="w", padx=24, pady=(0, 6))
+
+        self.char_var = ctk.StringVar()
+        self.char_combo = ctk.CTkComboBox(
+            self.right_panel,
+            variable=self.char_var,
+            values=[],
+            font=ctk.CTkFont(size=13),
+            button_color=PALETTE["accent"],
+            button_hover_color=PALETTE["accent_hover"],
+            dropdown_fg_color=PALETTE["surface"],
+            dropdown_text_color=PALETTE["ink"],
+            border_color=PALETTE["border"],
+            height=36,
+        )
+        self.char_combo.pack(fill="x", padx=24, pady=(0, 20))
+
+        # Manifest / state
+        ctk.CTkLabel(
+            self.right_panel,
+            text="Estado do Servidor",
+            font=ctk.CTkFont(size=13, weight="bold"),
+            text_color=PALETTE["ink"],
+        ).pack(anchor="w", padx=24, pady=(0, 6))
+
+        self.manifest_text = ctk.CTkTextbox(
+            self.right_panel,
+            font=ctk.CTkFont(family="Consolas", size=11),
+            fg_color=PALETTE["panel"],
+            text_color=PALETTE["ink"],
+            border_color=PALETTE["border"],
+            height=140,
+        )
+        self.manifest_text.pack(fill="x", padx=24, pady=(0, 20))
+
+        # Log
+        ctk.CTkLabel(
+            self.right_panel,
+            text="Log",
+            font=ctk.CTkFont(size=13, weight="bold"),
+            text_color=PALETTE["ink"],
+        ).pack(anchor="w", padx=24, pady=(0, 6))
+
+        self.log_text = ctk.CTkTextbox(
+            self.right_panel,
+            font=ctk.CTkFont(family="Consolas", size=10),
+            fg_color=PALETTE["panel"],
+            text_color=PALETTE["muted"],
+            border_color=PALETTE["border"],
+            height=120,
+        )
+        self.log_text.pack(fill="both", expand=True, padx=24, pady=(0, 24))
+
+        # Bottom actions
+        bottom = ctk.CTkFrame(self.main, fg_color="transparent")
+        bottom.pack(fill="x", pady=(12, 0))
+
+        self.sync_button = ctk.CTkButton(
+            bottom,
+            text="Sincronizar Selecionados",
+            fg_color=PALETTE["surface"],
+            hover_color=PALETTE["surface_hover"],
+            border_width=1,
+            border_color=PALETTE["border"],
+            text_color=PALETTE["ink"],
+            font=ctk.CTkFont(size=13, weight="bold"),
+            command=self._sync_selected,
+            height=44,
+        )
+        self.sync_button.pack(side="left", padx=(0, 12))
+
+        self.enter_button = ctk.CTkButton(
+            bottom,
+            text="Entrar Agora",
+            fg_color=PALETTE["accent"],
+            hover_color=PALETTE["accent_hover"],
+            text_color=PALETTE["ink"],
+            font=ctk.CTkFont(size=14, weight="bold"),
+            command=self._enter_now,
+            height=44,
+            width=180,
+        )
+        self.enter_button.pack(side="left", padx=(0, 12))
+
+        self.set_target_button = ctk.CTkButton(
+            bottom,
+            text="Definir Alvo",
+            fg_color="transparent",
+            hover_color=PALETTE["surface_hover"],
+            border_width=1,
+            border_color=PALETTE["border"],
+            text_color=PALETTE["muted"],
+            font=ctk.CTkFont(size=13),
+            command=self._set_target,
+            height=44,
+        )
+        self.set_target_button.pack(side="left", padx=(0, 12))
+
+        self.steam_button = ctk.CTkButton(
+            bottom,
+            text="Steam Launch Options",
+            fg_color="transparent",
+            hover_color=PALETTE["surface_hover"],
+            border_width=1,
+            border_color=PALETTE["border"],
+            text_color=PALETTE["muted"],
+            font=ctk.CTkFont(size=13),
+            command=self._show_steam_options,
+            height=44,
+        )
+        self.steam_button.pack(side="left")
+
+        self.progress = ctk.CTkProgressBar(bottom, width=200, height=8, fg_color=PALETTE["surface_hover"], progress_color=PALETTE["accent"])
+        self.progress.pack(side="right", padx=(16, 0))
+        self.progress.set(0)
+
+    def _clear_server_list(self) -> None:
+        for widget in self.server_list.winfo_children():
+            widget.destroy()
+
+    def _refresh(self) -> None:
+        assert self.catalog is not None
+        self._clear_server_list()
+        for s in self.catalog.servers:
+            stp = state_path(s.id)
+            status = "Sem state"
+            status_color = PALETTE["muted"]
+            if stp.exists():
+                status = "Sincronizado"
+                status_color = PALETTE["success"]
+
+            row = ctk.CTkFrame(self.server_list, fg_color=PALETTE["panel"], corner_radius=8)
+            row.pack(fill="x", pady=4, padx=2)
+            row.columnconfigure(0, weight=1)
+
+            enabled_var = ctk.BooleanVar(value=s.enabled)
+            target_var = ctk.BooleanVar(value=s.is_target)
+
+            def make_toggle(server=sid=s.id, var=enabled_var):
+                def toggle():
+                    srv = next((x for x in self.catalog.servers if x.id == server), None)
+                    if srv:
+                        srv.enabled = var.get()
+                        save_servers(self.catalog, servers_path())
+                        self._refresh()
+                return toggle
+
+            def make_target(server=sid=s.id, var=target_var):
+                def set_tgt():
+                    self.catalog.set_target(server)
+                    save_servers(self.catalog, servers_path())
+                    self._refresh()
+                return set_tgt
+
+            cb = ctk.CTkCheckBox(
+                row,
+                text="",
+                variable=enabled_var,
+                command=make_toggle(),
+                fg_color=PALETTE["accent"],
+                hover_color=PALETTE["accent_hover"],
+                border_color=PALETTE["border"],
+                width=20,
+                height=20,
+            )
+            cb.grid(row=0, column=0, padx=(12, 8), pady=10, sticky="w")
+
+            target_cb = ctk.CTkCheckBox(
+                row,
+                text="",
+                variable=target_var,
+                command=make_target(),
+                fg_color=PALETTE["warning"],
+                hover_color="#ca8a04",
+                border_color=PALETTE["border"],
+                width=20,
+                height=20,
+            )
+            target_cb.grid(row=0, column=1, padx=(0, 8), pady=10, sticky="w")
+
+            name_label = ctk.CTkLabel(
+                row,
+                text=s.name,
+                font=ctk.CTkFont(size=14, weight="bold"),
+                text_color=PALETTE["ink"],
+                anchor="w",
+            )
+            name_label.grid(row=0, column=2, padx=8, pady=10, sticky="w")
+
+            meta_label = ctk.CTkLabel(
+                row,
+                text=f"{s.host}:{s.port}",
+                font=ctk.CTkFont(size=11),
+                text_color=PALETTE["muted"],
+                anchor="w",
+            )
+            meta_label.grid(row=1, column=2, padx=8, pady=(0, 10), sticky="w")
+
+            status_label = ctk.CTkLabel(
+                row,
+                text=status,
+                font=ctk.CTkFont(size=11, weight="bold"),
+                text_color=status_color,
+                anchor="e",
+            )
+            status_label.grid(row=0, column=3, rowspan=2, padx=12, pady=10, sticky="e")
+
+            row.bind("<Button-1>", lambda e, sid=s.id: self._select_server(sid))
+            for child in row.winfo_children():
+                child.bind("<Button-1>", lambda e, sid=s.id: self._select_server(sid))
+
+        self._update_status()
+
+    def _select_server(self, server_id: str) -> None:
+        self._selected_id = server_id
+        if self.catalog is None:
+            return
+        server = next((s for s in self.catalog.servers if s.id == server_id), None)
+        if not server:
+            return
+
+        self.title_label.configure(text=server.name)
+        self.detail_name.configure(text=server.name)
+        self.detail_meta.configure(text=f"{server.host}:{server.port}  ·  {server.manifest_url}")
+
+        chars = [c.name for c in detect_characters()]
+        if server.last_character and server.last_character not in chars:
+            chars.insert(0, server.last_character)
+        self.char_combo.configure(values=chars)
+        self.char_var.set(server.last_character or (chars[0] if chars else ""))
+
+        lines: list[str] = []
+        stp = state_path(server.id)
+        if stp.exists():
+            try:
+                data = json.loads(stp.read_text(encoding="utf-8"))
+                lines.append(f"manifest_version: {data.get('manifest_version')}")
+                lines.append(f"managed_files: {len(data.get('managed_files', {}))}")
+                lines.append(f"last_sync: {data.get('last_sync')}")
+            except Exception:
+                lines.append("Erro ao ler state.")
+        else:
+            lines.append("Sem estado local. Rode o sync.")
+        self.manifest_text.delete("0.0", "end")
+        self.manifest_text.insert("0.0", "\n".join(lines))
 
     def _load_catalog(self) -> None:
         p = servers_path()
@@ -198,83 +493,6 @@ class App(tk.Tk):
             )
             self._choose_valheim()
 
-    def _refresh(self) -> None:
-        assert self.catalog is not None
-        for item in self.tree.get_children():
-            self.tree.delete(item)
-        for s in self.catalog.servers:
-            stp = state_path(s.id)
-            status = "sem state"
-            if stp.exists():
-                status = "sincronizado"
-            self.tree.insert(
-                "",
-                "end",
-                iid=s.id,
-                values=(
-                    s.name,
-                    "✓" if s.enabled else "—",
-                    "●" if s.is_target else "—",
-                    s.last_character or "—",
-                    status,
-                ),
-            )
-        self._update_status()
-
-    def _on_select(self, _event: Any) -> None:
-        sel = self._selected()
-        if not sel or self.catalog is None:
-            return
-        self._selected_id = sel
-        server = next((s for s in self.catalog.servers if s.id == sel), None)
-        if not server:
-            return
-        self.detail_name.configure(text=server.name)
-        self.detail_meta.configure(text=f"{server.host}:{server.port}\n{server.manifest_url}")
-        chars = [c.name for c in detect_characters()]
-        if server.last_character and server.last_character not in chars:
-            chars.insert(0, server.last_character)
-        self.char_combo.configure(values=chars)
-        self.char_var.set(server.last_character or (chars[0] if chars else ""))
-
-        lines: list[str] = []
-        stp = state_path(server.id)
-        if stp.exists():
-            import json
-            data = json.loads(stp.read_text(encoding="utf-8"))
-            lines.append(f"manifest_version: {data.get('manifest_version')}")
-            lines.append(f"managed_files: {len(data.get('managed_files', {}))}")
-            lines.append(f"last_sync: {data.get('last_sync')}")
-        else:
-            lines.append("Sem estado local. Rode o sync.")
-        self.manifest_text.delete("1.0", "end")
-        self.manifest_text.insert("1.0", "\n".join(lines))
-
-    def _on_double_click(self, event: Any) -> None:
-        row = self.tree.identify_row(event.y)
-        col = self.tree.identify_column(event.x)
-        if not row or self.catalog is None:
-            return
-        server = next((s for s in self.catalog.servers if s.id == row), None)
-        if not server:
-            return
-        if col == "#2":
-            server.enabled = not server.enabled
-            save_servers(self.catalog, servers_path())
-            self._refresh()
-            self.tree.selection_set(row)
-            self._on_select(None)
-        elif col == "#3":
-            self.catalog.set_target(row)
-            save_servers(self.catalog, servers_path())
-            self._refresh()
-            self.tree.selection_set(row)
-            self._on_select(None)
-
-    def _selected(self) -> str | None:
-        sel = self.tree.selection()
-        return sel[0] if sel else None
-
     def _log(self, msg: str) -> None:
         self.log_text.insert("end", f"- {msg}\n")
         self.log_text.see("end")
@@ -298,7 +516,7 @@ class App(tk.Tk):
                     self._refresh()
                 elif ev.kind == "sync-done":
                     self._busy = False
-                    self.progress.stop()
+                    self.progress.set(0)
                     self.sync_button.configure(state="normal")
                     self.enter_button.configure(state="normal")
                     self._log(f"sync concluído: {', '.join(ev.payload)}")
@@ -306,7 +524,7 @@ class App(tk.Tk):
                     self._update_status()
                 elif ev.kind == "error":
                     self._busy = False
-                    self.progress.stop()
+                    self.progress.set(0)
                     self.sync_button.configure(state="normal")
                     self.enter_button.configure(state="normal")
                     messagebox.showerror("Erro", str(ev.payload))
@@ -320,12 +538,12 @@ class App(tk.Tk):
     def _sync_selected(self) -> None:
         if self._busy or self.catalog is None:
             return
-        selected = [s for s in self.catalog.servers if s.enabled and (not self._selected() or s.id == self._selected())]
+        selected = [s for s in self.catalog.servers if s.enabled and (not self._selected_id or s.id == self._selected_id)]
         if not selected:
             messagebox.showwarning("Sync", "Nenhum servidor habilitado/selecionado.")
             return
         self._busy = True
-        self.progress.start(12)
+        self.progress.set(0.5)
         self.sync_button.configure(state="disabled")
         self.enter_button.configure(state="disabled")
 
@@ -348,14 +566,13 @@ class App(tk.Tk):
         threading.Thread(target=worker, daemon=True).start()
 
     def _set_target(self) -> None:
-        sel = self._selected()
+        sel = self._selected_id
         if not sel or self.catalog is None:
             return
         self.catalog.set_target(sel)
         save_servers(self.catalog, servers_path())
         self._refresh()
-        self.tree.selection_set(sel)
-        self._on_select(None)
+        self._select_server(sel)
         self._log(f"alvo definido: {sel}")
 
     def _enter_now(self) -> None:
@@ -363,7 +580,7 @@ class App(tk.Tk):
             return
         target = self.catalog.target
         if not target:
-            messagebox.showwarning("Entrar agora", "Defina um servidor alvo.")
+            messagebox.showwarning("Entrar agora", "Defina um servidor alvo (marque o ☀ no servidor desejado).")
             return
         character = self.char_var.get().strip() or target.last_character
         if not character:
@@ -375,7 +592,7 @@ class App(tk.Tk):
         ):
             return
         self._busy = True
-        self.progress.start(12)
+        self.progress.set(0.5)
         self.sync_button.configure(state="disabled")
         self.enter_button.configure(state="disabled")
 
@@ -400,7 +617,7 @@ class App(tk.Tk):
     def _add_server(self) -> None:
         messagebox.showinfo(
             "Adicionar servidor",
-            "Edite servers.json ( aba Servidores ) ou use `vmms add-server` na CLI. JSON validado automaticamente.",
+            "Edite servers.json ou use `vmms add-server` na CLI. O JSON é validado automaticamente.",
         )
 
     def _show_steam_options(self) -> None:
@@ -430,39 +647,62 @@ class App(tk.Tk):
         if not found:
             messagebox.showwarning("Valheim", "Nenhuma instalação do Valheim encontrada. Defina VALHEIM_DIR ou use a CLI: vmms set-valheim <caminho>.")
             return
-        # simple picker dialog
-        win = tk.Toplevel(self)
+        win = ctk.CTkToplevel(self)
         win.title("Selecionar instalação do Valheim")
-        win.configure(bg=PALETTE["bg"])
-        win.geometry("900x320")
-        ttk.Label(win, text="Selecione qual Valheim este gerenciador deve usar:", style="Panel.TLabel").pack(anchor="w", padx=12, pady=(12, 6))
-        lb = tk.Listbox(win, bg=PALETTE["panel2"], fg=PALETTE["ink"], selectbackground=PALETTE["line"], height=min(10, len(found)))
+        win.geometry("700x400")
+        win.configure(fg_color=PALETTE["bg"])
+        win.transient(self)
+        win.grab_set()
+
+        ctk.CTkLabel(
+            win,
+            text="Selecione qual Valheim este gerenciador deve usar:",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            text_color=PALETTE["ink"],
+        ).pack(anchor="w", padx=20, pady=(20, 10))
+
+        list_frame = ctk.CTkScrollableFrame(win, fg_color=PALETTE["surface"], corner_radius=8)
+        list_frame.pack(fill="both", expand=True, padx=20, pady=(0, 20))
+
         for inst in found:
             mark = " (selecionado)" if cfg.valheim_dir and str(inst.path) == cfg.valheim_dir else ""
-            lb.insert("end", f"{inst.label}{mark}")
-        lb.pack(fill="both", expand=True, padx=12, pady=6)
-        if len(found) == 1:
-            lb.selection_set(0)
+            row = ctk.CTkFrame(list_frame, fg_color=PALETTE["panel"], corner_radius=6)
+            row.pack(fill="x", pady=3, padx=4)
+            row.columnconfigure(0, weight=1)
 
-        def confirm():
-            sel = lb.curselection()
-            if not sel:
-                messagebox.showwarning("Valheim", "Selecione uma instalação.", parent=win)
-                return
-            inst = found[sel[0]]
-            cfg.valheim_dir = str(inst.path)
-            cfg.steam_store = inst.store
-            cfg.save()
-            self._log(f"Valheim selecionado: {inst.path}")
-            self._update_status()
-            win.destroy()
+            def make_select(path=inst.path):
+                def select():
+                    cfg.valheim_dir = str(path)
+                    cfg.steam_store = inst.store
+                    cfg.save()
+                    self._log(f"Valheim selecionado: {path}")
+                    self._update_status()
+                    win.destroy()
+                return select
 
-        ttk.Button(win, text="Usar esta instalação", style="Primary.TButton", command=confirm).pack(anchor="e", padx=12, pady=12)
+            ctk.CTkLabel(
+                row,
+                text=f"{inst.label}{mark}",
+                font=ctk.CTkFont(size=13, weight="bold"),
+                text_color=PALETTE["ink"],
+                anchor="w",
+            ).grid(row=0, column=0, padx=12, pady=8, sticky="w")
+
+            ctk.CTkButton(
+                row,
+                text="Usar",
+                fg_color=PALETTE["accent"],
+                hover_color=PALETTE["accent_hover"],
+                text_color=PALETTE["ink"],
+                font=ctk.CTkFont(size=11, weight="bold"),
+                width=70,
+                command=make_select(),
+            ).grid(row=0, column=1, padx=12, pady=8)
+
+    def main(self) -> None:
+        self.mainloop()
 
 
 def main() -> None:
-    App().mainloop()
-
-
-if __name__ == "__main__":
-    main()
+    app = App()
+    app.main()
