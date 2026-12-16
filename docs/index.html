@@ -14,7 +14,7 @@ a{color:var(--amber2)}
 .wrap{max-width:1120px;margin:0 auto;padding:0 24px}
 header{border-bottom:1px solid var(--line)}
 .nav{display:flex;align-items:center;gap:14px;padding:18px 0}
-.nav img{width:40px;height:40px;border-radius:50%}
+.nav img{width:34px;height:auto}
 .nav b{font-family:Georgia,serif;font-size:20px;letter-spacing:.02em}
 .nav nav{margin-left:auto;display:flex;gap:26px;font-size:15px}
 .nav nav a{color:var(--muted);text-decoration:none}.nav nav a:hover{color:var(--ink)}
@@ -60,7 +60,7 @@ footer{border-top:1px solid var(--line);padding:36px 0 48px;color:var(--muted);f
 </head>
 <body>
 <header><div class="wrap nav">
-<img data-img="logo" alt="Símbolo do Vegvísir, bússola rúnica âmbar sobre fundo escuro">
+<img data-img="logo" alt="Logo do Vegvísir, escudo entalhado com V verde-água iluminado">
 <b>Vegvísir</b>
 <nav><a href="#como-funciona">Como funciona</a><a href="#telas">Telas</a><a href="#recursos">Recursos</a><a href="#baixar">Baixar</a><a href="#faq">Perguntas</a></nav>
 </div></header>
@@ -105,10 +105,8 @@ footer{border-top:1px solid var(--line);padding:36px 0 48px;color:var(--muted);f
 <figure class="shot"><img loading="lazy" data-img="wizard" alt="Assistente de instalação listando instalações do Valheim encontradas"><figcaption><b>Instalador.</b> Ele encontra o jogo e o servidor dedicado e deixa você marcar onde instalar, nos dois ao mesmo tempo se quiser.</figcaption></figure>
 <figure class="shot"><img loading="lazy" data-img="mods" alt="Tela Meus Mods com coleções em cards"><figcaption><b>Meus Mods.</b> Coleções em cards, ativar e desativar sem mexer em DLL, e os seus extras separados do modpack do servidor.</figcaption></figure>
 <figure class="shot"><img loading="lazy" data-img="procurar" alt="Busca de mods no Thunderstore com selos de compatibilidade"><figcaption><b>Procurar mods.</b> Busca real no Thunderstore, com selo dizendo se o mod é só do cliente ou se precisa estar no servidor.</figcaption></figure>
-<figure class="shot"><img loading="lazy" data-img="dialog" alt="Aviso de mod que precisa do servidor, com botão pedir ao admin"><figcaption><b>Avisa, não bloqueia.</b> Mod que precisa do servidor e não está lá gera um aviso com três saídas: pedir ao admin, instalar mesmo assim ou cancelar.</figcaption></figure>
 <figure class="shot"><img loading="lazy" data-img="pedidos" alt="Tela de pedidos de mods aguardando aprovação do admin"><figcaption><b>Pedidos.</b> Jogador pede, admin aprova ou rejeita. Aprovou, o mod entra no modpack e sincroniza para todo mundo.</figcaption></figure>
 <figure class="shot"><img loading="lazy" data-img="config" alt="Tela de configurações do Vegvísir"><figcaption><b>Configurações.</b> Sincronização automática, idioma e o comportamento ao abrir o jogo, sem arquivo de texto para editar.</figcaption></figure>
-<figure class="shot"><img loading="lazy" data-img="boot" alt="Tela de erro de inicialização com opções de recuperação"><figcaption><b>Se o jogo cair ao abrir,</b> você volta para o launcher com o erro explicado e botões para desativar extras, entrar sem mods ou ver o log. Não fecha tudo na sua cara.</figcaption></figure>
 </div>
 </div></section>
 
@@ -174,5 +172,5 @@ footer{border-top:1px solid var(--line);padding:36px 0 48px;color:var(--muted);f
 <p>Vegvísir, o símbolo que mostra o caminho. Feito para a comunidade de Valheim, distribuído de graça. <a href="https://github.com/netovieira/vegvisir/releases">Todas as versões</a> · <a href="https://github.com/netovieira/vegvisir">Repositório de downloads</a></p>
 <p>Projeto de fã, sem afiliação com a Iron Gate ou com o Thunderstore. Valheim é marca dos respectivos donos.</p>
 </div></footer>
-<script src="assets-1.js"></script><script src="assets-2.js"></script><script src="assets-3.js"></script><script src="assets-4.js"></script><script>document.querySelectorAll("[data-img]").forEach(e=>{e.src=window.VEG_IMGS[e.dataset.img]})</script></body>
+<script src="assets-1.js"></script><script src="assets-2.js"></script><script src="assets-3.js"></script><script src="assets-4.js"></script><script src="assets-5.js"></script><script src="assets-6.js"></script><script src="assets-7.js"></script><script src="assets-8.js"></script><script src="assets-9.js"></script><script src="assets-10.js"></script><script src="assets-11.js"></script><script src="assets-12.js"></script><script>document.querySelectorAll("[data-img]").forEach(e=>{e.src=(window.VEG_PARTS[e.dataset.img]||[]).join("")})</script></body>
 </html>
