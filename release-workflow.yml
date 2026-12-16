@@ -172,7 +172,7 @@ jobs:
         shell: bash
         working-directory: electron
         run: |
-          npm ci --no-audit --no-fund
+          npm install --no-audit --no-fund
           npm install --no-save --no-audit --no-fund electron-builder@25
       - name: Build do renderer + electron-builder
         shell: bash
