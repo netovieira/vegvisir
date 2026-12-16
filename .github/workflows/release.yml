@@ -1,1 +1,226 @@
-../../release-workflow.yml
+# Release do Vegvísir — build dos instaladores no repo PÚBLICO.
+#
+# Este repo público só guarda releases/instaladores; o código fica no
+# repo privado netovieira/vm-mod-server-updater. Por isso cada job faz
+# checkout do repo privado usando o secret PRIVATE_REPO_TOKEN.
+#
+# PRÉ-REQUISITO (uma vez): criar o secret PRIVATE_REPO_TOKEN NESTE repo
+# público (Settings > Secrets and variables > Actions) com um token
+# (fine-grained PAT) com permissão de LEITURA (Contents: read) apenas
+# no repo privado netovieira/vm-mod-server-updater.
+#
+# Como rodar: Actions > Release Vegvisir > Run workflow, informando a
+# tag (ex.: v1.0.0) e o ref do código no repo privado. Ou crie a tag
+# v* neste repo público.
+name: Release Vegvisir
+
+"on":
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da release (ex.: v1.0.0). Vazio = só gera artifacts, sem release."
+        required: false
+        type: string
+        default: "v1.0.0"
+      code_ref:
+        description: "Branch/tag do código no repo privado"
+        required: false
+        type: string
+        default: "main"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  companion:
+    name: Companion DLL (Windows, net472)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout do código (repo privado)
+        uses: actions/checkout@v4
+        with:
+          repository: netovieira/vm-mod-server-updater
+          ref: ${{ inputs.code_ref || 'main' }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build ValheimLaunchIntent (Release)
+        shell: bash
+        run: |
+          dotnet build companion-mod/ValheimLaunchIntent/ValheimLaunchIntent.csproj -c Release
+          DLL=companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll
+          test -f "$DLL" || { echo "DLL não encontrada em $DLL"; find companion-mod -name '*.dll'; exit 1; }
+          ls -la "$DLL"
+      - name: Zip da DLL
+        shell: pwsh
+        run: |
+          Compress-Archive -Path companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll `
+            -DestinationPath ValheimLaunchIntent-dll.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: companion-dll
+          if-no-files-found: error
+          path: |
+            companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll
+            ValheimLaunchIntent-dll.zip
+
+  build:
+    name: Instalador (${{ matrix.os }})
+    needs: companion
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            builder_flag: --win
+            artifacts: |
+              electron/release/*.exe
+          - os: ubuntu-latest
+            builder_flag: --linux
+            artifacts: |
+              electron/release/*.deb
+              electron/release/*.AppImage
+          - os: macos-latest
+            builder_flag: --mac
+            artifacts: |
+              electron/release/*.dmg
+              electron/release/*.pkg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout do código (repo privado)
+        uses: actions/checkout@v4
+        with:
+          repository: netovieira/vm-mod-server-updater
+          ref: ${{ inputs.code_ref || 'main' }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      - name: Baixar companion DLL
+        uses: actions/download-artifact@v4
+        with:
+          name: companion-dll
+          path: companion-artifact
+      - name: Colocar a DLL onde o electron-builder espera
+        shell: bash
+        run: |
+          mkdir -p companion-mod/ValheimLaunchIntent/bin/Release/net472
+          cp companion-artifact/companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll \
+             companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll
+          ls -la companion-mod/ValheimLaunchIntent/bin/Release/net472/
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: electron/package-lock.json
+      - name: Versão e config de empacotamento
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="$INPUT_TAG"
+          if [ -z "$TAG" ] && [ "${{ github.ref_type }}" = "tag" ]; then TAG="${{ github.ref_name }}"; fi
+          cd electron
+          if [ -n "$TAG" ]; then
+            npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+          fi
+          # A main do repo privado ainda não traz electron-builder nem a
+          # config "build"; injeta aqui para o instalador sair com os
+          # nomes que o README público anuncia.
+          node -e '
+            const fs = require("fs");
+            const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            p.author = { name: "Anthero Vieira Neto", email: "antherovn@gmail.com" };
+            p.homepage = "https://github.com/netovieira/vm-mod-server-updater-releases";
+            p.name = "vegvisir";
+            p.build = Object.assign({}, p.build, {
+              appId: "io.github.netovieira.vegvisir",
+              productName: "Vegvisir",
+              artifactName: "Vegvisir-${version}-${os}-${arch}.${ext}",
+              directories: { output: "release" },
+              files: ["dist/**", "electron/**", "index.html", "package.json"],
+              extraResources: [
+                { from: "../src", to: "backend/src", filter: ["**/*", "!**/__pycache__/**", "!**/*.pyc"] },
+                { from: "../companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll", to: "companion/ValheimLaunchIntent.dll" },
+                { from: "../scripts", to: "scripts", filter: ["steam-intercept.sh", "steam-intercept.bat"] }
+              ],
+              win: { target: ["nsis"] },
+              linux: { target: ["deb", "AppImage"], category: "Game", executableName: "vegvisir", maintainer: "Anthero Vieira Neto <antherovn@gmail.com>", desktop: { Name: "Instalar Vegvisir", Comment: "Instala e atualiza o Vegvisir no Valheim e no servidor dedicado", Categories: "Game;" } },
+              deb: { depends: ["python3"], packageName: "vegvisir", afterInstall: "build/after-install.sh" },
+              mac: { target: ["dmg", "pkg"], category: "public.app-category.games" }
+            });
+            fs.writeFileSync("package.json", JSON.stringify(p, null, 2));
+          '
+          mkdir -p build
+          cat > build/after-install.sh <<'EOS'
+          #!/bin/sh
+          set -e
+          SANDBOX="/opt/Vegvisir/chrome-sandbox"
+          if [ -f "$SANDBOX" ]; then
+            chown root:root "$SANDBOX"
+            chmod 4755 "$SANDBOX"
+          fi
+          EOS
+          chmod +x build/after-install.sh
+      - name: Instalar dependências
+        shell: bash
+        working-directory: electron
+        run: |
+          npm ci --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund electron-builder@25
+      - name: Build do renderer + electron-builder
+        shell: bash
+        working-directory: electron
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm run build
+          npx electron-builder ${{ matrix.builder_flag }} --publish never
+          ls -la release/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.os }}
+          if-no-files-found: error
+          path: ${{ matrix.artifacts }}
+
+  release:
+    name: Criar release neste repo público
+    needs: [companion, build]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Baixar todos os artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-release
+          merge-multiple: true
+      - name: Listar o que vai para a release
+        shell: bash
+        run: find dist-release -type f | sort
+      - name: Criar/atualizar a release e anexar tudo
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: Vegvísir ${{ inputs.tag || github.ref_name }}
+          generate_release_notes: false
+          body: |
+            Instaladores do Vegvísir ${{ inputs.tag || github.ref_name }} — launcher e sincronizador de mods do Valheim.
+
+            Baixe o instalador do seu sistema: Windows `.exe`, Linux `.deb`/`.AppImage`, macOS `.dmg`/`.pkg`.
+            O `ValheimLaunchIntent-dll.zip` é o companion BepInEx, para instalação manual avançada — o instalador já cuida dele.
+          fail_on_unmatched_files: true
+          files: |
+            dist-release/**/*.exe
+            dist-release/**/*.deb
+            dist-release/**/*.AppImage
+            dist-release/**/*.dmg
+            dist-release/**/*.pkg
+            dist-release/**/ValheimLaunchIntent-dll.zip
