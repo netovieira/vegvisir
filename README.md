@@ -1,89 +1,46 @@
-# vm-mod-server-updater
+# Vegvísir
 
-Valheim **Pre-Launcher & Mod Sync Manager** (BepInEx), com suporte a **Windows** e **Ubuntu/Linux via Steam Proton**.
+**O mostrador do caminho para os seus mods do Valheim.**
 
-O sync roda **antes** do Valheim abrir (sem lock de DLL). Cada servidor tem perfil/estado isolado e mods manuais nunca são apagados.
+O Vegvísir é um launcher e sincronizador de mods do Valheim. Ele cuida da parte chata para você só jogar:
 
-## Estado atual
+- Encontra o Valheim e o servidor dedicado instalados no seu computador
+- Instala o BepInEx e os mods que faltam, se você ainda não tiver
+- Sincroniza os mods do servidor que você vai entrar, antes do jogo abrir
+- Deixa você procurar, instalar e atualizar mods sem mexer em pasta nenhuma
+- Entra direto no servidor escolhido, com o seu personagem
+- Se o jogo der erro ao abrir, volta para o launcher e mostra o que aconteceu
 
-Implementado:
-- Esquemas JSON e arquitetura (`docs/`).
-- Manifest/state + remoção segura (somente arquivos rastreados que saíram do manifest) + testes.
-- Sync/download com cache por SHA-256, validação de hash/tamanho e aplicação atômica.
-- `servers.json` (enabled/is_target/last_character/password_env) com validação.
-- Launcher: aplica perfil do servidor alvo no diretório real do Valheim com proteção contra conflito de mods manuais.
-- `launch_intent.json` one-shot (também espelhado no APPDATA do prefixo Proton).
-- Detecção de personagens nos saves locais.
-- GUI desktop `tkinter/ttk` (direção visual Impeccable “Nordic rune board”) com lista de servidores, detail pane, log e ações.
-- CLI (`python -m vmms ...`).
-- Companion BepInEx em C# em `companion-mod/` (ver pasta).
+## ⬇️ Baixar
 
-## Instalação (source)
+### [👉 Clique aqui para baixar a versão mais recente](https://github.com/netovieira/vm-mod-server-updater-releases/releases/latest)
 
-```bash
-cd /projects/vm-mod-server-updater
-python3 -m pytest -q
-PYTHONPATH=src python3 -m vmms gui
-```
+Na página que abrir, baixe o arquivo do seu sistema:
 
-No Windows, use `py -3 -m pytest` e `set PYTHONPATH=src` (ou instale o pacote com `pip install -e .`).
+| Seu sistema | Arquivo para baixar |
+|---|---|
+| **Windows** | [Vegvisir-1.0.0-win-x64.exe](https://github.com/netovieira/vm-mod-server-updater-releases/releases/latest/download/Vegvisir-1.0.0-win-x64.exe) |
+| **Ubuntu / Linux** | [Vegvisir-1.0.0-linux-x64.deb](https://github.com/netovieira/vm-mod-server-updater-releases/releases/latest/download/Vegvisir-1.0.0-linux-x64.deb) |
+| **Mac** | [Vegvisir-1.0.0-mac-x64.dmg](https://github.com/netovieira/vm-mod-server-updater-releases/releases/latest/download/Vegvisir-1.0.0-mac-x64.dmg) |
 
-## Steam: abrir a janela do mod ao clicar em “Jogar”
+> Se o link direto de algum sistema não funcionar, use o botão grande acima e escolha o arquivo na lista da versão mais recente.
 
-O truque é usar as **Opções de inicialização** da Steam para chamar o wrapper. Ele verifica se existe `launch_intent.json` válido:
-- **sem intent**: abre a janela do pre-launcher;
-- **com intent**: consome o intent e inicia o jogo de verdade.
+## Como instalar
 
-Linux/Ubuntu:
-```bash
-PYTHONPATH=src python3 -m vmms steam-options
-```
-Cole a saída em Steam → Valheim → Propriedades → Opções de inicialização. Exemplo:
-```
-"/caminho/vm-mod-server-updater/scripts/steam-intercept.sh" %command%
-```
+**Windows:** baixe o `.exe`, abra e siga o instalador. Ele procura o Valheim no seu computador e pergunta onde instalar.
 
-Windows: use `scripts/steam-intercept.bat`:
-```
-"C:\caminho\vm-mod-server-updater\scripts\steam-intercept.bat" %command%
-```
+**Ubuntu / Linux:** baixe o `.deb` e abra com o instalador de programas, igual ao da Steam. Depois o Vegvísir aparece nos seus aplicativos.
 
-## Uso
+**Mac:** baixe o `.dmg`, abra e arraste o Vegvísir para a pasta Aplicativos. Depois abra ele por lá.
 
-- Abra o GUI, marque `Sync` nos servidores desejados.
-- Duplo clique na coluna **Sync** alterna enabled; duplo clique em **Alvo** define o alvo.
-- **Sincronizar selecionados**: baixa/valida manifestos e arquivos por servidor.
-- **Entrar agora**: sincroniza o alvo (se habilitado), aplica o perfil, grava `launch_intent.json` e pede à Steam para abrir o Valheim.
+Na primeira abertura, o instalador mostra o Valheim e o servidor dedicado que encontrou. Você pode marcar um ou os dois, ou procurar a pasta manualmente. Se faltar o BepInEx, ele instala para você.
 
-CLI:
-```bash
-PYTHONPATH=src python3 -m vmms add-server --id br01 --name "BR Main" --host play.example.com --port 2456 --manifest-url https://example.com/manifest.json
-PYTHONPATH=src python3 -m vmms sync --all
-PYTHONPATH=src python3 -m vmms characters
-PYTHONPATH=src python3 -m vmms enter-now --character Anthero
-```
+## Aviso da primeira abertura
 
-## Dados em disco
+O Vegvísir ainda não tem certificado de assinatura pago, então o Windows (SmartScreen) e o Mac (Gatekeeper) podem mostrar um aviso na primeira vez. É o aviso padrão para programa novo de desenvolvedor independente. No Windows, clique em **Mais informações** e depois **Executar assim mesmo**. No Mac, clique com o botão direito no aplicativo e escolha **Abrir**.
 
-Padrão Linux: `~/.local/share/vm-mod-server-updater/`
-Padrão Windows: `%APPDATA%\vm-mod-server-updater\`
+## Sobre este repositório
 
-```
-servers.json
-profiles/<server_id>/...
-cache/manifests/<server_id>.json
-cache/downloads/<sha256>
-runtime/launch_intent.json
-runtime/deploy_state_<server_id>.json
-```
+Este repositório público guarda só as **releases e os instaladores** do Vegvísir. O código-fonte fica em repositório privado de desenvolvimento.
 
-## Segurança
-
-- SHA-256 obrigatório no manifesto; download vai para cache e só depois é copiado com `replace()` atômico.
-- Paths relativos validados; absolutos, `..`, `\`, NUL e symlink-escape são rejeitados.
-- Remoção no perfil: somente paths presentes no `state_<server_id>.json` e ausentes no manifesto.
-- Deploy no diretório real do Valheim: se um arquivo já existir e não estiver em `deploy_state_<id>.json`, ele é tratado como manual e **não é sobrescrito**.
-
-## Release
-
-`./publi.sh` faz bump automático (`0.0.9 -> 0.1.0`), gera notas com IA, empacota, cria tag/release no repo público e faz push no privado.
+Vegvísir é o símbolo viking conhecido como "mostrador do caminho", de *vegr*, caminho em nórdico antigo. É isso que ele faz: mostra o caminho, sincroniza os mods e leva você direto para o servidor certo.
