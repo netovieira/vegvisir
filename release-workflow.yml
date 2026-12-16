@@ -137,7 +137,9 @@ jobs:
             const fs = require("fs");
             const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
             p.author = { name: "Anthero Vieira Neto", email: "antherovn@gmail.com" };
-            p.homepage = "https://github.com/netovieira/vm-mod-server-updater-releases";
+            p.homepage = "https://netovieira.github.io/vegvisir/";
+            p.description = "Vegvisir - Valheim Mod Sync, Updater and Launcher";
+            p.license = "MIT";
             p.name = "vegvisir";
             p.build = Object.assign({}, p.build, {
               appId: "io.github.netovieira.vegvisir",
@@ -151,8 +153,8 @@ jobs:
                 { from: "../scripts", to: "scripts", filter: ["steam-intercept.sh", "steam-intercept.bat"] }
               ],
               win: { target: ["nsis"], icon: "build/icon.png" },
-              linux: { target: ["deb", "AppImage"], category: "Game", executableName: "vegvisir", maintainer: "Anthero Vieira Neto <antherovn@gmail.com>", icon: "build/icon.png", desktop: { Name: "Instalar Vegvisir", Comment: "Instala e atualiza o Vegvisir no Valheim e no servidor dedicado", Categories: "Game;" } },
-              deb: { depends: ["python3"], packageName: "vegvisir", afterInstall: "build/after-install.sh" },
+              linux: { target: ["deb", "AppImage"], category: "Game", executableName: "vegvisir", maintainer: "Anthero Vieira Neto <antherovn@gmail.com>", vendor: "Anthero Vieira Neto", synopsis: "Vegvisir - Valheim mod sync, updater and launcher", description: "Vegvisir detects Valheim installs (client and dedicated server), installs BepInEx and the companion, and syncs mods with the server before launching the game.", icon: "build/icon.png", desktop: { Name: "Vegvisir", GenericName: "Valheim Mod Sync", Comment: "Instala e atualiza o Vegvisir no Valheim e no servidor dedicado", Categories: "Game;", Icon: "vegvisir", StartupWMClass: "vegvisir" } },
+              deb: { depends: ["python3"], packageName: "vegvisir", afterInstall: "build/after-install.sh", fpm: ["--deb-compression", "gz", "--license", "MIT", "--vendor", "Anthero Vieira Neto", "--url", "https://netovieira.github.io/vegvisir/"] },
               mac: { target: ["dmg", "pkg"], category: "public.app-category.games", icon: "build/icon.png" }
             });
             // Icone gerado de build/make-icon.py; builder gera ico/icns do PNG.
