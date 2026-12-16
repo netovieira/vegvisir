@@ -20,7 +20,7 @@ tar --exclude-vcs \
     -czf "$TARBALL" \
     --transform "s,^\.,${PKG_NAME}-${VERSION}," \
     -C . \
-    src docs examples scripts companion-mod packaging PRODUCT.md DESIGN.md README.md pyproject.toml publi.sh TODO.md .github
+    src docs examples scripts companion-mod packaging PRODUCT.md DESIGN.md README.md pyproject.toml publi.sh TODO.md
 
 # Preparar rpmbuild
 rm -rf ~/rpmbuild
