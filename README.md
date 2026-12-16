@@ -4,13 +4,13 @@
 
 ### O mostrador do caminho para os seus mods do Valheim
 
-[![Versão mais recente](https://img.shields.io/github/v/release/netovieira/vm-mod-server-updater-releases?style=for-the-badge&label=vers%C3%A3o&color=d97706)](https://github.com/netovieira/vm-mod-server-updater-releases/releases/latest)
-[![Última atualização](https://img.shields.io/github/release-date/netovieira/vm-mod-server-updater-releases?style=for-the-badge&label=atualizado%20em&color=0f766e)](https://github.com/netovieira/vm-mod-server-updater-releases/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/netovieira/vm-mod-server-updater-releases/total?style=for-the-badge&label=downloads&color=334155)](https://github.com/netovieira/vm-mod-server-updater-releases/releases)
+[![Versão mais recente](https://img.shields.io/github/v/release/netovieira/vegvisir?style=for-the-badge&label=vers%C3%A3o&color=d97706)](https://github.com/netovieira/vegvisir/releases/latest)
+[![Última atualização](https://img.shields.io/github/release-date/netovieira/vegvisir?style=for-the-badge&label=atualizado%20em&color=0f766e)](https://github.com/netovieira/vegvisir/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/netovieira/vegvisir/total?style=for-the-badge&label=downloads&color=334155)](https://github.com/netovieira/vegvisir/releases)
 
 **[🌐 Site do Vegvísir](https://netovieira.github.io/vegvisir/)**
 
-**[⬇️ Baixar a versão mais recente](https://github.com/netovieira/vm-mod-server-updater-releases/releases/latest)**
+**[⬇️ Baixar a versão mais recente](https://github.com/netovieira/vegvisir/releases/latest)**
 
 </div>
 
@@ -33,12 +33,12 @@ Clique no seu sistema. O download começa direto, sempre na versão mais recente
 
 | Seu sistema | Download direto | Arquivo |
 |---|---|---|
-| 🪟 **Windows** | **[Baixar para Windows](https://github.com/netovieira/vm-mod-server-updater-releases/releases/latest/download/Vegvisir-win-x64.exe)** | `Vegvisir-win-x64.exe` |
-| 🐧 **Ubuntu / Linux** | **[Baixar para Ubuntu](https://github.com/netovieira/vm-mod-server-updater-releases/releases/latest/download/Vegvisir-linux-amd64.deb)** | `Vegvisir-linux-amd64.deb` |
-| 🐧 **Linux (AppImage)** | [Baixar AppImage](https://github.com/netovieira/vm-mod-server-updater-releases/releases/latest/download/Vegvisir-linux-x86_64.AppImage) | `Vegvisir-linux-x86_64.AppImage` |
-| 🍎 **Mac** | **[Baixar para Mac](https://github.com/netovieira/vm-mod-server-updater-releases/releases/latest/download/Vegvisir-mac.dmg)** | `Vegvisir-mac.dmg` |
+| 🪟 **Windows** | **[Baixar para Windows](https://github.com/netovieira/vegvisir/releases/latest/download/Vegvisir-win-x64.exe)** | `Vegvisir-win-x64.exe` |
+| 🐧 **Ubuntu / Linux** | **[Baixar para Ubuntu](https://github.com/netovieira/vegvisir/releases/latest/download/Vegvisir-linux-amd64.deb)** | `Vegvisir-linux-amd64.deb` |
+| 🐧 **Linux (AppImage)** | [Baixar AppImage](https://github.com/netovieira/vegvisir/releases/latest/download/Vegvisir-linux-x86_64.AppImage) | `Vegvisir-linux-x86_64.AppImage` |
+| 🍎 **Mac** | **[Baixar para Mac](https://github.com/netovieira/vegvisir/releases/latest/download/Vegvisir-mac.dmg)** | `Vegvisir-mac.dmg` |
 
-> Prefere escolher na mão? Veja [todas as versões e arquivos](https://github.com/netovieira/vm-mod-server-updater-releases/releases).
+> Prefere escolher na mão? Veja [todas as versões e arquivos](https://github.com/netovieira/vegvisir/releases).
 
 ## Como instalar
 
