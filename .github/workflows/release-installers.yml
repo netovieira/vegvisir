@@ -1,0 +1,145 @@
+name: Build Installers & C# DLLs
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  # ---------------------------------------------------------------
+  # 1. Build DLL C# (companion BepInEx mod)
+  # ---------------------------------------------------------------
+  build-dll:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: netovieira/vm-mod-server-updater
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Restore NuGet
+        working-directory: companion-mod/ValheimLaunchIntent
+        run: dotnet restore
+      - name: Build DLL
+        working-directory: companion-mod/ValheimLaunchIntent
+        run: dotnet build -c Release
+      - name: Upload DLL as release asset
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          gh release upload ${{ github.ref_name }} companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll --clobber
+
+  # ---------------------------------------------------------------
+  # 2. Build .deb (Ubuntu/Debian)
+  # ---------------------------------------------------------------
+  build-deb:
+    needs: build-dll
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: netovieira/vm-mod-server-updater
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      - name: Install tools
+        run: sudo apt-get update -y && sudo apt-get install -y dpkg-dev fakeroot wget unzip
+      - name: Make scripts executable
+        run: chmod +x scripts/build-deb.sh
+      - name: Build .deb
+        run: ./scripts/build-deb.sh ${{ github.ref_name }}
+      - name: Upload .deb
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          gh release upload ${{ github.ref_name }} dist/vm-mod-server-updater_${VERSION#v}_amd64.deb --clobber
+
+  # ---------------------------------------------------------------
+  # 3. Build .rpm (RHEL/Fedora)
+  # ---------------------------------------------------------------
+  build-rpm:
+    needs: build-dll
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: netovieira/vm-mod-server-updater
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      - name: Install tools
+        run: sudo apt-get update -y && sudo apt-get install -y rpm
+      - name: Make scripts executable
+        run: chmod +x scripts/build-rpm.sh
+      - name: Build .rpm
+        run: ./scripts/build-rpm.sh ${{ github.ref_name }}
+      - name: Upload .rpm
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          RPM=$(find dist -name "*.rpm" | head -1)
+          gh release upload ${{ github.ref_name }} "$RPM" --clobber
+
+  # ---------------------------------------------------------------
+  # 4. Build .exe (Windows, Inno Setup)
+  # ---------------------------------------------------------------
+  build-exe:
+    needs: build-dll
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: netovieira/vm-mod-server-updater
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Python deps + PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install customtkinter pyinstaller
+      - name: Download DLL (para embalar no installer)
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          mkdir -p companion-mod\ValheimLaunchIntent\bin\Release\net472
+          gh release download ${{ github.ref_name }} --repo netovieira/vm-mod-server-updater-releases -p "ValheimLaunchIntent.dll" -D companion-mod\ValheimLaunchIntent\bin\Release\net472 || true
+      - name: Build .exe with PyInstaller
+        run: |
+          pyinstaller --onefile --name vm-mod-server-updater src/vmms/__main__.py
+      - name: Build .exe installer (Inno Setup)
+        run: |
+          iscc /Q packaging/windows/installer.iss
+        env:
+          MyAppVersion: ${{ github.ref_name }}
+      - name: Upload .exe
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          $EXE = Get-ChildItem -Path dist -Filter "*setup.exe" | Select-Object -First 1
+          gh release upload ${{ github.ref_name }} "$($EXE.FullName)" --clobber
+
+  # ---------------------------------------------------------------
+  # 5. Build .dmg (macOS)
+  # ---------------------------------------------------------------
+  build-dmg:
+    needs: build-dll
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: netovieira/vm-mod-server-updater
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      - name: Make scripts executable
+        run: chmod +x scripts/build-dmg.sh
+      - name: Build .dmg
+        run: ./scripts/build-dmg.sh ${{ github.ref_name }}
+      - name: Upload .dmg
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          DMG=$(ls dist/*.dmg | head -1)
+          gh release upload ${{ github.ref_name }} "$DMG" --clobber
