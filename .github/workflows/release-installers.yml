@@ -30,9 +30,9 @@ jobs:
         run: dotnet build -c Release
       - name: Upload DLL as release asset
         env:
-          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload ${{ github.ref_name }} companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll --clobber
+          gh release upload ${{ github.ref_name }} companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll --clobber --repo netovieira/vm-mod-server-updater-releases
 
   # ---------------------------------------------------------------
   # 2. Build .deb (Ubuntu/Debian)
@@ -53,10 +53,10 @@ jobs:
         run: ./scripts/build-deb.sh ${{ github.ref_name }}
       - name: Upload .deb
         env:
-          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ github.ref_name }}
         run: |
-          gh release upload ${{ github.ref_name }} dist/vm-mod-server-updater_${VERSION#v}_amd64.deb --clobber
+          gh release upload ${{ github.ref_name }} dist/vm-mod-server-updater_${VERSION#v}_amd64.deb --clobber --repo netovieira/vm-mod-server-updater-releases
 
   # ---------------------------------------------------------------
   # 3. Build .rpm (RHEL/Fedora)
@@ -78,10 +78,10 @@ jobs:
         run: ./scripts/build-rpm.sh ${{ github.ref_name }}
       - name: Upload .rpm
         env:
-          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           RPM=$(find dist -name "*.rpm" | head -1)
-          gh release upload ${{ github.ref_name }} "$RPM" --clobber
+          gh release upload ${{ github.ref_name }} "$RPM" --clobber --repo netovieira/vm-mod-server-updater-releases
 
   # ---------------------------------------------------------------
   # 4. Build .exe (Windows, Inno Setup)
@@ -104,7 +104,7 @@ jobs:
           pip install customtkinter pyinstaller
       - name: Download DLL (para embalar no installer)
         env:
-          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p companion-mod\ValheimLaunchIntent\bin\Release\net472
           gh release download ${{ github.ref_name }} --repo netovieira/vm-mod-server-updater-releases -p "ValheimLaunchIntent.dll" -D companion-mod\ValheimLaunchIntent\bin\Release\net472 || true
@@ -118,10 +118,10 @@ jobs:
           MyAppVersion: ${{ github.ref_name }}
       - name: Upload .exe
         env:
-          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $EXE = Get-ChildItem -Path dist -Filter "*setup.exe" | Select-Object -First 1
-          gh release upload ${{ github.ref_name }} "$($EXE.FullName)" --clobber
+          gh release upload ${{ github.ref_name }} "$($EXE.FullName)" --clobber --repo netovieira/vm-mod-server-updater-releases
 
   # ---------------------------------------------------------------
   # 5. Build .dmg (macOS)
@@ -140,7 +140,7 @@ jobs:
         run: ./scripts/build-dmg.sh ${{ github.ref_name }}
       - name: Upload .dmg
         env:
-          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           DMG=$(ls dist/*.dmg | head -1)
-          gh release upload ${{ github.ref_name }} "$DMG" --clobber
+          gh release upload ${{ github.ref_name }} "$DMG" --clobber --repo netovieira/vm-mod-server-updater-releases
