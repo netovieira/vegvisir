@@ -1,3 +1,5 @@
+# COPIAR para .github/workflows/release.yml pela interface do GitHub
+# (o conector do Muse não tem permissão de workflows: 403).
 # Release do Vegvísir — build dos instaladores no repo PÚBLICO.
 #
 # Este repo público só guarda releases/instaladores; o código fica no
@@ -12,7 +14,17 @@
 # Como rodar: Actions > Release Vegvisir > Run workflow, informando a
 # tag (ex.: v1.0.0) e o ref do código no repo privado. Ou crie a tag
 # v* neste repo público.
+#
+# macOS NÃO entra neste fluxo: o pool de runners macOS arm64 do GitHub
+# cancela jobs na fila por falta de capacidade, e isso segurava a
+# release inteira. Aqui saem Windows + Linux + DLL e a release é
+# publicada na hora; o job de release dispara o fluxo separado
+# macos-release.yml, que anexa .dmg/.pkg na mesma release quando um
+# runner macOS aparecer. Se esse disparo falhar ou o job macOS for
+# cancelado na fila, o vigia macos-watcher.yml percebe que a versão
+# mais nova está sem instalador macOS e redispara sozinho.
 name: Release Vegvisir
+run-name: Release ${{ inputs.tag || github.ref_name }}
 
 "on":
   push:
@@ -32,6 +44,7 @@ name: Release Vegvisir
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: release-${{ github.ref }}
@@ -88,11 +101,6 @@ jobs:
             artifacts: |
               electron/release/*.deb
               electron/release/*.AppImage
-          - os: macos-latest
-            builder_flag: --mac
-            artifacts: |
-              electron/release/*.dmg
-              electron/release/*.pkg
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout do código (repo privado)
@@ -137,7 +145,9 @@ jobs:
             const fs = require("fs");
             const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
             p.author = { name: "Anthero Vieira Neto", email: "antherovn@gmail.com" };
-            p.homepage = "https://github.com/netovieira/vm-mod-server-updater-releases";
+            p.homepage = "https://netovieira.github.io/vegvisir/";
+            p.description = "Vegvisir - Valheim Mod Sync, Updater and Launcher";
+            p.license = "MIT";
             p.name = "vegvisir";
             p.build = Object.assign({}, p.build, {
               appId: "io.github.netovieira.vegvisir",
@@ -151,8 +161,8 @@ jobs:
                 { from: "../scripts", to: "scripts", filter: ["steam-intercept.sh", "steam-intercept.bat"] }
               ],
               win: { target: ["nsis"], icon: "build/icon.png" },
-              linux: { target: ["deb", "AppImage"], category: "Game", executableName: "vegvisir", maintainer: "Anthero Vieira Neto <antherovn@gmail.com>", icon: "build/icon.png", desktop: { Name: "Instalar Vegvisir", Comment: "Instala e atualiza o Vegvisir no Valheim e no servidor dedicado", Categories: "Game;" } },
-              deb: { depends: ["python3"], packageName: "vegvisir", afterInstall: "build/after-install.sh" },
+              linux: { target: ["deb", "AppImage"], category: "Game", executableName: "vegvisir", maintainer: "Anthero Vieira Neto <antherovn@gmail.com>", vendor: "Anthero Vieira Neto", synopsis: "Vegvisir - Valheim mod sync, updater and launcher", description: "Vegvisir detects Valheim installs (client and dedicated server), installs BepInEx and the companion, and syncs mods with the server before launching the game.", icon: "build/icon.png", desktop: { Name: "Instalar Vegvisir", GenericName: "Valheim Mod Sync", Comment: "Instala e atualiza o Vegvisir no Valheim e no servidor dedicado", Categories: "Game;", Icon: "vegvisir", Type: "Application", Terminal: "false", NoDisplay: "false", Hidden: "false", StartupWMClass: "vegvisir" } },
+              deb: { depends: ["python3"], packageName: "vegvisir", afterInstall: "build/after-install.sh", fpm: ["--deb-compression", "gz", "--license", "MIT", "--vendor", "Anthero Vieira Neto", "--url", "https://netovieira.github.io/vegvisir/"] },
               mac: { target: ["dmg", "pkg"], category: "public.app-category.games", icon: "build/icon.png" }
             });
             // Icone gerado de build/make-icon.py; builder gera ico/icns do PNG.
@@ -161,15 +171,11 @@ jobs:
           '
           mkdir -p build
           python3 build/make-icon.py || python build/make-icon.py
-          cat > build/after-install.sh <<'EOS'
-          #!/bin/sh
-          set -e
-          SANDBOX="/opt/Vegvisir/chrome-sandbox"
-          if [ -f "$SANDBOX" ]; then
-            chown root:root "$SANDBOX"
-            chmod 4755 "$SANDBOX"
-          fi
-          EOS
+          # after-install.sh é fonte única no repo privado (electron/build/).
+          # NÃO gerar/sobrescrever aqui: uma cópia neste workflow já ficou
+          # antiga (só sandbox) e apagou a limpeza do override oculto do
+          # menu, quebrando a restauração do item ao reinstalar o .deb.
+          test -f build/after-install.sh || { echo "electron/build/after-install.sh ausente no repo privado"; exit 1; }
           chmod +x build/after-install.sh
       - name: Instalar dependências
         shell: bash
@@ -226,6 +232,7 @@ jobs:
             Instaladores do Vegvísir ${{ inputs.tag || github.ref_name }} — launcher e sincronizador de mods do Valheim.
 
             Baixe o instalador do seu sistema: Windows `.exe`, Linux `.deb`/`.AppImage`, macOS `.dmg`/`.pkg`.
+            Os instaladores macOS são gerados num fluxo separado e podem aparecer nesta release alguns minutos depois dos demais.
             O `ValheimLaunchIntent-dll.zip` é o companion BepInEx, para instalação manual avançada — o instalador já cuida dele.
           fail_on_unmatched_files: true
           files: |
@@ -235,3 +242,17 @@ jobs:
             dist-release/**/*.dmg
             dist-release/**/*.pkg
             dist-release/**/ValheimLaunchIntent-dll.zip
+      - name: Disparar o fluxo macOS separado
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          CODE_REF: ${{ inputs.code_ref || 'main' }}
+        run: |
+          # workflow_dispatch é a exceção que o GITHUB_TOKEN pode disparar.
+          # Se falhar, não derruba a release já publicada: o vigia
+          # macos-watcher.yml redispara em até 30 minutos.
+          gh workflow run macos-release.yml --ref main \
+            -f tag="$TAG" -f code_ref="$CODE_REF" \
+            || echo "::warning::Não consegui disparar o fluxo macOS agora; o vigia vai redisparar."
