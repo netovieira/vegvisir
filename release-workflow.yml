@@ -102,6 +102,31 @@ jobs:
               electron/release/*.deb
               electron/release/*.AppImage
     runs-on: ${{ matrix.os }}
+    env:
+      # Assinatura Windows (opcional, mas recomendada p/ reduzir falsos
+      # positivos do SmartScreen/Defender). Configure os secrets no
+      # repo público (Settings > Secrets and variables > Actions):
+      #   WINDOWS_CERT_PFX_BASE64 = certificado .pfx em base64
+      #   WINDOWS_CERT_PASSWORD   = senha do .pfx
+      # Sem eles o build continua e gera instalador NÃO assinado.
+      # IMPORTANTE: certificado autoassinado NÃO reduz SmartScreen.
+      # Use certificado de CA confiável (OV/EV) ou Microsoft Trusted
+      # Signing (Azure). Veja docs/assinatura-windows.md.
+      WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+      WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+      # Azure Trusted Signing (alternativa moderna à PFX; dá reputação
+      # SmartScreen). Se usar, configure também estes secrets e deixe
+      # a PFX vazia:
+      #   AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET
+      #   AZURE_CODESIGN_ENDPOINT (ex.: https://eus.codesigning.azure.net/)
+      #   AZURE_CODESIGN_ACCOUNT  (nome da conta de Trusted Signing)
+      #   AZURE_CODESIGN_CERT_PROFILE (perfil de certificado)
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_CODESIGN_ENDPOINT: ${{ secrets.AZURE_CODESIGN_ENDPOINT }}
+      AZURE_CODESIGN_ACCOUNT: ${{ secrets.AZURE_CODESIGN_ACCOUNT }}
+      AZURE_CODESIGN_CERT_PROFILE: ${{ secrets.AZURE_CODESIGN_CERT_PROFILE }}
     steps:
       - name: Checkout do código (repo privado)
         uses: actions/checkout@v4
@@ -160,7 +185,17 @@ jobs:
                 { from: "../companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll", to: "companion/ValheimLaunchIntent.dll" },
                 { from: "../scripts", to: "scripts", filter: ["steam-intercept.sh", "steam-intercept.bat"] }
               ],
-              win: { target: ["nsis"], icon: "build/icon.png" },
+              win: {
+                target: ["nsis"],
+                icon: "build/icon.png",
+                // Nome do publicador exibido no UAC/SmartScreen quando assinado.
+                publisherName: ["Anthero Vieira Neto"],
+                // Assinatura: o electron-builder usa signtool.exe (Windows SDK)
+                // automaticamente quando CSC_LINK/CSC_KEY_PASSWORD estão no ambiente.
+                // Para Azure Trusted Signing, a assinatura é feita num passo
+                // dedicado abaixo (azure/trusted-signing-action) após o build.
+                signAndEditExecutable: true
+              },
               linux: { target: ["deb", "AppImage"], category: "Game", executableName: "vegvisir", maintainer: "Anthero Vieira Neto <antherovn@gmail.com>", vendor: "Anthero Vieira Neto", synopsis: "Vegvisir - Valheim mod sync, updater and launcher", description: "Vegvisir detects Valheim installs (client and dedicated server), installs BepInEx and the companion, and syncs mods with the server before launching the game.", icon: "build/icon.png", desktop: { Name: "Instalar Vegvisir", GenericName: "Valheim Mod Sync", Comment: "Instala e atualiza o Vegvisir no Valheim e no servidor dedicado", Categories: "Game;", Icon: "vegvisir", Type: "Application", Terminal: "false", NoDisplay: "false", Hidden: "false", StartupWMClass: "vegvisir" } },
               deb: { depends: ["python3"], packageName: "vegvisir", afterInstall: "build/after-install.sh", fpm: ["--deb-compression", "gz", "--license", "MIT", "--vendor", "Anthero Vieira Neto", "--url", "https://netovieira.github.io/vegvisir/"] },
               mac: { target: ["dmg", "pkg"], category: "public.app-category.games", icon: "build/icon.png" }
@@ -177,6 +212,21 @@ jobs:
           # menu, quebrando a restauração do item ao reinstalar o .deb.
           test -f build/after-install.sh || { echo "electron/build/after-install.sh ausente no repo privado"; exit 1; }
           chmod +x build/after-install.sh
+      - name: Preparar certificado de assinatura Windows (PFX)
+        if: runner.os == 'Windows' && env.WINDOWS_CERT_PFX_BASE64 != ''
+        shell: pwsh
+        env:
+          PFX_BASE64: ${{ env.WINDOWS_CERT_PFX_BASE64 }}
+        run: |
+          $pfxPath = Join-Path $env:RUNNER_TEMP "vegvisir-codesign.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:PFX_BASE64))
+          # CSC_LINK/CSC_KEY_PASSWORD são lidos pelo electron-builder,
+          # que invoca o signtool.exe (Windows SDK) para assinar o .exe.
+          "CSC_LINK=$pfxPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CSC_KEY_PASSWORD=${{ env.WINDOWS_CERT_PASSWORD }}" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "WIN_CSC_LINK=$pfxPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "WIN_CSC_KEY_PASSWORD=${{ env.WINDOWS_CERT_PASSWORD }}" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Certificado PFX preparado (será usado pelo electron-builder/signtool)."
       - name: Instalar dependências
         shell: bash
         working-directory: electron
@@ -187,7 +237,10 @@ jobs:
         shell: bash
         working-directory: electron
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          # Desabilita descoberta automática de certificado SOMENTE quando
+          # não há PFX nem Azure configurados. Com certificado presente,
+          # o electron-builder assina via signtool.exe (Windows SDK).
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ (runner.os == 'Windows' && (env.WINDOWS_CERT_PFX_BASE64 != '' || env.AZURE_CODESIGN_ACCOUNT != '')) && 'true' || 'false' }}
         run: |
           npm run build
           npx electron-builder ${{ matrix.builder_flag }} --publish never
@@ -200,6 +253,39 @@ jobs:
           for f in release/Vegvisir-*-mac-*.dmg; do [ -f "$f" ] && cp "$f" release/Vegvisir-mac.dmg; done
           for f in release/Vegvisir-*-mac-*.pkg; do [ -f "$f" ] && cp "$f" release/Vegvisir-mac.pkg; done
           ls -la release/
+      - name: Assinar instalador Windows com Azure Trusted Signing
+        if: runner.os == 'Windows' && env.AZURE_CODESIGN_ACCOUNT != '' && env.AZURE_TENANT_ID != ''
+        uses: azure/trusted-signing-action@v0.5.1
+        with:
+          azure-tenant-id: ${{ env.AZURE_TENANT_ID }}
+          azure-client-id: ${{ env.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ env.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ env.AZURE_CODESIGN_ENDPOINT }}
+          trusted-signing-account-name: ${{ env.AZURE_CODESIGN_ACCOUNT }}
+          certificate-profile-name: ${{ env.AZURE_CODESIGN_CERT_PROFILE }}
+          files-folder: ${{ github.workspace }}\electron\release
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Verificar assinatura Authenticode (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Path "electron/release" -Filter "*.exe" -ErrorAction SilentlyContinue
+          if (-not $files) { Write-Host "Nenhum .exe para verificar."; exit 0 }
+          $signed = $false
+          foreach ($f in $files) {
+            $sig = Get-AuthenticodeSignature $f.FullName
+            Write-Host "== $($f.Name) =="
+            Write-Host "  Status : $($sig.Status)"
+            Write-Host "  Subject: $($sig.SignerCertificate.Subject)"
+            Write-Host "  Issuer : $($sig.SignerCertificate.Issuer)"
+            if ($sig.Status -eq 'Valid') { $signed = $true }
+          }
+          if (-not $signed) {
+            Write-Warning "Instalador Windows NÃO está assinado com certificado confiável. Configure WINDOWS_CERT_PFX_BASE64/WINDOWS_CERT_PASSWORD ou Azure Trusted Signing para reduzir falsos positivos do SmartScreen/Defender. Veja docs/assinatura-windows.md."
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: installers-${{ matrix.os }}
