@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Vegvísir">
+<rect width="64" height="64" rx="14" fill="#0b1114"/>
+<path d="M32 5 L53 16 V34 C53 47 45 55 32 60 C19 55 11 47 11 34 V16 Z" fill="#17242a" stroke="#c98a3e" stroke-width="3.5" stroke-linejoin="round"/>
+<path d="M20 19 L32 49 L44 19 L37.5 19 L32 35 L26.5 19 Z" fill="#63d6c5"/>
+<path d="M32 11 l2.6 4.2 L32 19.4 l-2.6-4.2 Z" fill="#63d6c5"/>
+</svg>

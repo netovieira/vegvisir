@@ -10,9 +10,21 @@
   "theme_color": "#0b1114",
   "icons": [
     {
-      "src": "og.svg",
+      "src": "favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "https://images.weserv.nl/?url=netovieira.github.io/vegvisir/favicon.svg&w=180&h=180&output=png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "https://images.weserv.nl/?url=netovieira.github.io/vegvisir/og.svg&w=1200&h=630&output=png",
+      "sizes": "1200x630",
+      "type": "image/png",
       "purpose": "any"
     }
   ]
