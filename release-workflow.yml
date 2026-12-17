@@ -234,7 +234,10 @@ jobs:
             Baixe o instalador do seu sistema: Windows `.exe`, Linux `.deb`/`.AppImage`, macOS `.dmg`/`.pkg`.
             Os instaladores macOS são gerados num fluxo separado e podem aparecer nesta release alguns minutos depois dos demais.
             O `ValheimLaunchIntent-dll.zip` é o companion BepInEx, para instalação manual avançada — o instalador já cuida dele.
-          fail_on_unmatched_files: true
+          # macOS sai num fluxo separado e anexa .dmg/.pkg depois;
+          # sem isso, os padrões .dmg/.pkg sem match derrubam a
+          # release inteira (Windows/Linux/DLL já prontos).
+          fail_on_unmatched_files: false
           files: |
             dist-release/**/*.exe
             dist-release/**/*.deb
