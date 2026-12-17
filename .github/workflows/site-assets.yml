@@ -1,0 +1,115 @@
+# Copia de referencia: o arquivo ativo e .github/workflows/site-assets.yml
+# Gera og.png (1200x630, logo original aprovado) e apple-touch-icon.png direto
+# no repo, sem depender do weserv, e aponta og:image/twitter:image/sitemap/
+# manifest para o PNG direto no GitHub Pages (WhatsApp nao usa SVG e o
+# weserv servia cache do logo simplificado).
+name: Site assets (og.png e ícones)
+"on":
+  push:
+    branches: [main]
+    paths: ["og.svg", "favicon.svg", "index.html", "docs/index.html", "apoio.html", "docs/apoio.html", "sitemap.xml", "docs/sitemap.xml", "site.webmanifest", "docs/site.webmanifest", "site-assets-workflow.yml", ".github/workflows/site-assets.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: site-assets
+  cancel-in-progress: false
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gerar og.png e apple-touch-icon.png com o logo original
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 - <<'PY'
+          import base64, io, math, re, shutil
+          from pathlib import Path
+          from PIL import Image
+
+          svg = Path('og.svg').read_text(encoding='utf-8')
+          m = re.search(r'data:image/png;base64,([A-Za-z0-9+/=]+)', svg)
+          if not m:
+              raise SystemExit('logo embutido nao encontrado em og.svg')
+          logo = Image.open(io.BytesIO(base64.b64decode(m.group(1)))).convert('RGBA')
+
+          # og.png 1200x630: fundo escuro com brilho radial + logo original aprovado
+          W, H = 1200, 630
+          bg = Image.new('RGB', (W, H), (11, 17, 20))
+          px = bg.load()
+          cx, cy, r = W * 0.50, H * 0.46, W * 0.62
+          inner, mid, outer = (29, 58, 58), (16, 25, 29), (11, 17, 20)
+          for y in range(H):
+              for x in range(W):
+                  d = min(1.0, math.hypot(x - cx, y - cy) / r)
+                  if d < 0.55:
+                      t = d / 0.55
+                      a, b = inner, mid
+                  else:
+                      t = (d - 0.55) / 0.45
+                      a, b = mid, outer
+                  px[x, y] = tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
+          logo_og = logo.resize((410, 580), Image.LANCZOS)
+          bg.paste(logo_og, ((W - 410) // 2, 25), logo_og)
+          bg.save('og.png', optimize=True)
+          shutil.copyfile('og.png', 'docs/og.png')
+
+          # apple-touch-icon.png 180x180 com o mesmo logo original
+          icon = Image.new('RGB', (180, 180), (11, 17, 20))
+          h = 164
+          w = round(logo.width * h / logo.height)
+          logo_icon = logo.resize((w, h), Image.LANCZOS)
+          icon.paste(logo_icon, ((180 - w) // 2, (180 - h) // 2), logo_icon)
+          icon.save('apple-touch-icon.png', optimize=True)
+          shutil.copyfile('apple-touch-icon.png', 'docs/apple-touch-icon.png')
+          print('og.png e apple-touch-icon.png gerados')
+          PY
+      - name: Apontar og:image para o PNG direto
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          OG = 'https://netovieira.github.io/vegvisir/og.png?v=4'
+          ICON = 'https://netovieira.github.io/vegvisir/apple-touch-icon.png?v=4'
+          weserv_og = re.compile(r'https://images\.weserv\.nl/\?url=netovieira\.github\.io/vegvisir/og\.svg%3Fv%3D\d+(?:&amp;|&)w=1200(?:&amp;|&)h=630(?:&amp;|&)output=png')
+          weserv_icon = re.compile(r'https://images\.weserv\.nl/\?url=netovieira\.github\.io/vegvisir/favicon\.svg%3Fv%3D\d+(?:&amp;|&)w=180(?:&amp;|&)h=180(?:&amp;|&)output=png')
+
+          for name in ['index.html', 'docs/index.html', 'sitemap.xml', 'docs/sitemap.xml',
+                       'site.webmanifest', 'docs/site.webmanifest']:
+              p = Path(name)
+              if not p.exists():
+                  continue
+              text = p.read_text(encoding='utf-8')
+              new = weserv_icon.sub(ICON, weserv_og.sub(OG, text))
+              if new != text:
+                  p.write_text(new, encoding='utf-8')
+                  print('referencias atualizadas:', name)
+
+          meta = ('<meta property="og:type" content="website">\n'
+                  '<meta property="og:title" content="Apoie o Vegvísir — Pix">\n'
+                  '<meta property="og:description" content="Apoie o Vegvísir com um Pix de qualquer valor, sem obrigação nenhuma.">\n'
+                  '<meta property="og:url" content="https://netovieira.github.io/vegvisir/apoio.html">\n'
+                  f'<meta property="og:image" content="{OG}">\n'
+                  '<meta property="og:image:type" content="image/png">\n'
+                  '<meta property="og:image:width" content="1200">\n'
+                  '<meta property="og:image:height" content="630">\n'
+                  '<meta name="twitter:card" content="summary_large_image">\n'
+                  f'<meta name="twitter:image" content="{OG}">\n')
+          for name in ['apoio.html', 'docs/apoio.html']:
+              p = Path(name)
+              if not p.exists():
+                  continue
+              text = p.read_text(encoding='utf-8')
+              if 'og:image' not in text and '</title>' in text:
+                  p.write_text(text.replace('</title>\n', '</title>\n' + meta, 1), encoding='utf-8')
+                  print('og tags adicionadas:', name)
+          PY
+      - name: Commitar PNGs e referencias
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add og.png docs/og.png apple-touch-icon.png docs/apple-touch-icon.png index.html docs/index.html apoio.html docs/apoio.html sitemap.xml docs/sitemap.xml site.webmanifest docs/site.webmanifest
+          git diff --cached --quiet && echo "sem mudanças" && exit 0
+          git commit -m "chore(site): og.png direto com logo original aprovado [skip ci]"
+          git push
