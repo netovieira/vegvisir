@@ -1,0 +1,22 @@
+# Vegvísir
+
+> Vegvísir é um instalador e launcher gratuito para Valheim (Windows, Linux e macOS) que sincroniza o modpack do servidor antes de o jogo abrir.
+
+Site: https://netovieira.github.io/vegvisir/
+Download: https://github.com/netovieira/vegvisir/releases/latest
+Repositório público de releases: https://github.com/netovieira/vegvisir
+
+## O que faz
+- Detecta a instalação do Valheim e do servidor dedicado.
+- Instala o BepInEx quando falta, sem apagar mods manuais do usuário.
+- Sincroniza os mods do servidor escolhido ao clicar em Jogar na Steam.
+- Busca mods no Thunderstore, resolve dependências e avisa se um mod é só do cliente ou precisa estar no servidor.
+- Permite pedir um mod ao admin; aprovado, ele entra no modpack de todos.
+- Importa perfis/modpacks do r2modman, Gale e Thunderstore Mod Manager.
+- Modo servidor: usuários/OP, log, comandos e acesso SSH remoto opcional.
+
+## Perguntas frequentes
+- É grátis, sem cadastro.
+- Não apaga mods instalados manualmente.
+- Funciona com jogo e servidor dedicado na mesma máquina.
+- Depois de instalado, abre pelo botão Jogar da Steam.

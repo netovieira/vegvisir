@@ -1,0 +1,19 @@
+{
+  "name": "Vegvísir — Valheim Mod Sync, Updater & Launcher",
+  "short_name": "Vegvísir",
+  "description": "Launcher e instalador gratuito para Valheim: sincroniza o modpack do servidor antes de o jogo abrir, resolve dependências do Thunderstore e avisa quando um mod precisa do servidor. Windows, Linux e Mac.",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1114",
+  "theme_color": "#0b1114",
+  "icons": [
+    {
+      "src": "og.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
