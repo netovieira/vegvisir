@@ -1,0 +1,232 @@
+# COPIAR para .github/workflows/macos-release.yml pela interface do GitHub
+# (o conector do Muse não tem permissão de workflows: 403).
+# Release do Vegvísir — instaladores macOS em fluxo SEPARADO.
+#
+# Por que separado: o pool de runners macOS arm64 do GitHub cancela
+# jobs ainda na fila quando falta capacidade (foi o que aconteceu com
+# a v2.0.0: Windows e Ubuntu passaram, o job macOS foi cancelado sem
+# rodar nenhum step e a criação da release foi pulada). Com o macOS
+# fora do fluxo principal, a release sai na hora com Windows + Linux
+# e este fluxo anexa o .dmg/.pkg na MESMA release quando conseguir
+# um runner. Quem redispara em caso de cancelamento é o vigia
+# macos-watcher.yml — ninguém precisa ficar de olho nos runners.
+#
+# Como rodar na mão: Actions > Release Vegvísir macOS > Run workflow,
+# informando a tag da release (ex.: v2.0.0). Se a release ainda não
+# existir, ela é criada só com os instaladores macOS; rodar o fluxo
+# principal depois anexa Windows/Linux nela do mesmo jeito.
+# Se os instaladores macOS já estiverem na release, o fluxo encerra
+# sem rebuildar nada (retry barato e seguro).
+name: Release Vegvísir macOS
+run-name: macOS ${{ inputs.tag }}
+
+"on":
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da release que recebe os instaladores macOS (ex.: v2.0.0)"
+        required: true
+        type: string
+      code_ref:
+        description: "Branch/tag do código no repo privado"
+        required: false
+        type: string
+        default: "main"
+
+permissions:
+  contents: write
+
+# Um build macOS por tag de cada vez; retry espera o anterior acabar
+# em vez de cancelar (cancelar na fila é justamente o problema).
+concurrency:
+  group: macos-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: macOS já está na release?
+    runs-on: ubuntu-latest
+    outputs:
+      already: ${{ steps.check.outputs.already }}
+    steps:
+      - name: Conferir assets da release
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          assets="$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[].name' 2>/dev/null || true)"
+          echo "Assets atuais da $TAG:"
+          echo "${assets:-<release ainda não existe>}"
+          if grep -qx 'Vegvisir-mac.dmg' <<<"$assets" && grep -qx 'Vegvisir-mac.pkg' <<<"$assets"; then
+            echo "already=true" >> "$GITHUB_OUTPUT"
+            echo "Instaladores macOS já estão na $TAG; nada a fazer." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "already=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  companion:
+    name: Companion DLL (Windows, net472)
+    needs: check
+    if: needs.check.outputs.already != 'true'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout do código (repo privado)
+        uses: actions/checkout@v4
+        with:
+          repository: netovieira/vm-mod-server-updater
+          ref: ${{ inputs.code_ref || 'main' }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build ValheimLaunchIntent (Release)
+        shell: bash
+        run: |
+          dotnet build companion-mod/ValheimLaunchIntent/ValheimLaunchIntent.csproj -c Release
+          DLL=companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll
+          test -f "$DLL" || { echo "DLL não encontrada em $DLL"; find companion-mod -name '*.dll'; exit 1; }
+          ls -la "$DLL"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: companion-dll-macos
+          if-no-files-found: error
+          path: companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll
+
+  build-mac:
+    name: Instalador (macos-latest)
+    needs: [check, companion]
+    if: needs.check.outputs.already != 'true'
+    runs-on: macos-latest
+    steps:
+      - name: Checkout do código (repo privado)
+        uses: actions/checkout@v4
+        with:
+          repository: netovieira/vm-mod-server-updater
+          ref: ${{ inputs.code_ref || 'main' }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      - name: Baixar companion DLL
+        uses: actions/download-artifact@v4
+        with:
+          name: companion-dll-macos
+          path: companion-artifact
+      - name: Colocar a DLL onde o electron-builder espera
+        shell: bash
+        run: |
+          mkdir -p companion-mod/ValheimLaunchIntent/bin/Release/net472
+          cp companion-artifact/ValheimLaunchIntent.dll \
+             companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll
+          ls -la companion-mod/ValheimLaunchIntent/bin/Release/net472/
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: electron/package-lock.json
+      # Mesma versão/config do fluxo principal (release.yml): manter os
+      # dois em sincronia quando a config de empacotamento mudar.
+      - name: Versão e config de empacotamento
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          cd electron
+          npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+          node -e '
+            const fs = require("fs");
+            const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            p.author = { name: "Anthero Vieira Neto", email: "antherovn@gmail.com" };
+            p.homepage = "https://github.com/netovieira/vm-mod-server-updater-releases";
+            p.name = "vegvisir";
+            p.build = Object.assign({}, p.build, {
+              appId: "io.github.netovieira.vegvisir",
+              productName: "Vegvisir",
+              artifactName: "Vegvisir-${version}-${os}-${arch}.${ext}",
+              directories: { output: "release" },
+              files: ["dist/**", "electron/**", "index.html", "package.json"],
+              extraResources: [
+                { from: "../src", to: "backend/src", filter: ["**/*", "!**/__pycache__/**", "!**/*.pyc"] },
+                { from: "../companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll", to: "companion/ValheimLaunchIntent.dll" },
+                { from: "../scripts", to: "scripts", filter: ["steam-intercept.sh", "steam-intercept.bat"] }
+              ],
+              win: { target: ["nsis"], icon: "build/icon.png" },
+              linux: { target: ["deb", "AppImage"], category: "Game", executableName: "vegvisir", maintainer: "Anthero Vieira Neto <antherovn@gmail.com>", icon: "build/icon.png", desktop: { Name: "Instalar Vegvisir", Comment: "Instala e atualiza o Vegvisir no Valheim e no servidor dedicado", Categories: "Game;" } },
+              deb: { depends: ["python3"], packageName: "vegvisir", afterInstall: "build/after-install.sh" },
+              mac: { target: ["dmg", "pkg"], category: "public.app-category.games", icon: "build/icon.png" }
+            });
+            if (p.build.nsis) { delete p.build.nsis.installerIcon; delete p.build.nsis.uninstallerIcon; }
+            fs.writeFileSync("package.json", JSON.stringify(p, null, 2));
+          '
+          mkdir -p build
+          python3 build/make-icon.py || python build/make-icon.py
+          cat > build/after-install.sh <<'EOS'
+          #!/bin/sh
+          set -e
+          SANDBOX="/opt/Vegvisir/chrome-sandbox"
+          if [ -f "$SANDBOX" ]; then
+            chown root:root "$SANDBOX"
+            chmod 4755 "$SANDBOX"
+          fi
+          EOS
+          chmod +x build/after-install.sh
+      - name: Instalar dependências
+        shell: bash
+        working-directory: electron
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund electron-builder@25
+      - name: Build do renderer + electron-builder (mac)
+        shell: bash
+        working-directory: electron
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm run build
+          npx electron-builder --mac --publish never
+          # Cópias com nome FIXO (sem versão): link direto estável
+          # releases/latest/download/Vegvisir-mac.dmg etc. no README/site.
+          # Com dmg/pkg universal ou por arch, a última cópia vence; os
+          # arquivos versionados por arch também vão para a release.
+          for f in release/Vegvisir-*-mac-*.dmg; do [ -f "$f" ] && cp "$f" release/Vegvisir-mac.dmg; done
+          for f in release/Vegvisir-*-mac-*.pkg; do [ -f "$f" ] && cp "$f" release/Vegvisir-mac.pkg; done
+          ls -la release/
+          test -f release/Vegvisir-mac.dmg && test -f release/Vegvisir-mac.pkg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-macos
+          if-no-files-found: error
+          path: |
+            electron/release/*.dmg
+            electron/release/*.pkg
+
+  publish:
+    name: Anexar macOS na release
+    needs: build-mac
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Baixar instaladores macOS
+        uses: actions/download-artifact@v4
+        with:
+          name: installers-macos
+          path: dist-release
+      - name: Listar o que vai para a release
+        shell: bash
+        run: find dist-release -type f | sort
+      - name: Anexar na release da tag (cria se ainda não existir)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: Vegvísir ${{ inputs.tag }}
+          generate_release_notes: false
+          append_body: true
+          body: |
+            Instaladores macOS (`.dmg`/`.pkg`) anexados pelo fluxo separado de macOS.
+          fail_on_unmatched_files: true
+          files: |
+            dist-release/**/*.dmg
+            dist-release/**/*.pkg

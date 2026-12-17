@@ -1,3 +1,5 @@
+# COPIAR para .github/workflows/release.yml pela interface do GitHub
+# (o conector do Muse não tem permissão de workflows: 403).
 # Release do Vegvísir — build dos instaladores no repo PÚBLICO.
 #
 # Este repo público só guarda releases/instaladores; o código fica no
@@ -12,7 +14,17 @@
 # Como rodar: Actions > Release Vegvisir > Run workflow, informando a
 # tag (ex.: v1.0.0) e o ref do código no repo privado. Ou crie a tag
 # v* neste repo público.
+#
+# macOS NÃO entra neste fluxo: o pool de runners macOS arm64 do GitHub
+# cancela jobs na fila por falta de capacidade, e isso segurava a
+# release inteira. Aqui saem Windows + Linux + DLL e a release é
+# publicada na hora; o job de release dispara o fluxo separado
+# macos-release.yml, que anexa .dmg/.pkg na mesma release quando um
+# runner macOS aparecer. Se esse disparo falhar ou o job macOS for
+# cancelado na fila, o vigia macos-watcher.yml percebe que a versão
+# mais nova está sem instalador macOS e redispara sozinho.
 name: Release Vegvisir
+run-name: Release ${{ inputs.tag || github.ref_name }}
 
 "on":
   push:
@@ -32,6 +44,7 @@ name: Release Vegvisir
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: release-${{ github.ref }}
@@ -88,11 +101,6 @@ jobs:
             artifacts: |
               electron/release/*.deb
               electron/release/*.AppImage
-          - os: macos-latest
-            builder_flag: --mac
-            artifacts: |
-              electron/release/*.dmg
-              electron/release/*.pkg
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout do código (repo privado)
@@ -224,6 +232,7 @@ jobs:
             Instaladores do Vegvísir ${{ inputs.tag || github.ref_name }} — launcher e sincronizador de mods do Valheim.
 
             Baixe o instalador do seu sistema: Windows `.exe`, Linux `.deb`/`.AppImage`, macOS `.dmg`/`.pkg`.
+            Os instaladores macOS são gerados num fluxo separado e podem aparecer nesta release alguns minutos depois dos demais.
             O `ValheimLaunchIntent-dll.zip` é o companion BepInEx, para instalação manual avançada — o instalador já cuida dele.
           fail_on_unmatched_files: true
           files: |
@@ -233,3 +242,17 @@ jobs:
             dist-release/**/*.dmg
             dist-release/**/*.pkg
             dist-release/**/ValheimLaunchIntent-dll.zip
+      - name: Disparar o fluxo macOS separado
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          CODE_REF: ${{ inputs.code_ref || 'main' }}
+        run: |
+          # workflow_dispatch é a exceção que o GITHUB_TOKEN pode disparar.
+          # Se falhar, não derruba a release já publicada: o vigia
+          # macos-watcher.yml redispara em até 30 minutos.
+          gh workflow run macos-release.yml --ref main \
+            -f tag="$TAG" -f code_ref="$CODE_REF" \
+            || echo "::warning::Não consegui disparar o fluxo macOS agora; o vigia vai redisparar."

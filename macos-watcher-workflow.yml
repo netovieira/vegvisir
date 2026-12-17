@@ -1,0 +1,111 @@
+# COPIAR para .github/workflows/macos-watcher.yml pela interface do GitHub
+# (o conector do Muse não tem permissão de workflows: 403).
+# Vigia do instalador macOS — ninguém precisa ficar de olho em runner.
+#
+# A cada 30 minutos confere a tag de versão mais nova deste repo:
+#   - release com Vegvisir-mac.dmg + Vegvisir-mac.pkg? Em dia, encerra.
+#   - falta macOS e já tem fluxo macOS rodando/na fila? Espera.
+#   - falta macOS e nada rodando? Dispara macos-release.yml de novo.
+#     É o retry automático para quando o GitHub cancela o job macOS
+#     na fila por falta de runner arm64.
+#   - a release nem existe (ex.: v2.0.0, cuja criação foi pulada
+#     quando o job macOS foi cancelado)? Dispara o fluxo principal
+#     release.yml, que publica Windows/Linux e dispara o macOS.
+#
+# Freio anti-loop: no máximo 16 tentativas por tag em 24h (uma a cada
+# 30 min já daria 48). Passou disso, o vigia falha visivelmente em
+# vez de redisparar para sempre — aí o problema não é mais runner e
+# merece olhar o log do fluxo macOS.
+name: Vigia macOS da release
+
+"on":
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: macos-watcher
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: macOS da versão mais nova está em dia?
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conferir e redisparar se estiver atrás
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          tag="$(gh api "repos/$GH_REPO/tags?per_page=100" --jq '.[].name' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+          if [ -z "$tag" ]; then
+            echo "Nenhuma tag de versão encontrada; nada a vigiar."
+            exit 0
+          fi
+          echo "Versão mais nova: $tag"
+
+          if assets="$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[].name' 2>/dev/null)"; then
+            release_exists=true
+          else
+            release_exists=false
+            assets=""
+          fi
+
+          if grep -qx 'Vegvisir-mac.dmg' <<<"$assets" && grep -qx 'Vegvisir-mac.pkg' <<<"$assets"; then
+            echo "macOS da $tag já está na release. Em dia."
+            echo "✅ macOS da $tag em dia." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          running() {
+            local workflow="$1" total=0 status count
+            for status in queued in_progress; do
+              count="$(gh run list --workflow "$workflow" --status "$status" \
+                --limit 20 --json databaseId --jq 'length')"
+              total=$((total + count))
+            done
+            echo "$total"
+          }
+
+          attempts() {
+            # Runs das últimas 24h cujo título é exatamente o run-name
+            # do fluxo ("macOS vX.Y.Z" / "Release vX.Y.Z").
+            gh run list --workflow "$1" --limit 100 \
+              --json displayTitle,createdAt \
+              --jq "[.[] | select(.displayTitle == \"$2\")
+                     | select((.createdAt | fromdateiso8601) > (now - 86400))] | length"
+          }
+
+          if [ "$release_exists" = false ]; then
+            workflow="release.yml"
+            title="Release $tag"
+            echo "A release $tag nem existe ainda."
+          else
+            workflow="macos-release.yml"
+            title="macOS $tag"
+            echo "A release $tag existe, mas sem instalador macOS completo."
+          fi
+
+          if [ "$(running "$workflow")" -gt 0 ]; then
+            echo "Já tem fluxo $workflow rodando ou na fila; espero a próxima volta."
+            exit 0
+          fi
+
+          tries="$(attempts "$workflow" "$title")"
+          echo "Tentativas de '$title' nas últimas 24h: $tries"
+          if [ "$tries" -ge 16 ]; then
+            echo "::error::$title já tentou $tries vezes em 24h e o macOS continua atrás. Parando de redisparar; olhar o log do fluxo $workflow."
+            exit 1
+          fi
+
+          echo "Disparando $workflow para a $tag..."
+          gh workflow run "$workflow" --ref main -f tag="$tag" -f code_ref=main
+          echo "🔁 $workflow disparado para a $tag (tentativa $((tries + 1)) em 24h)." >> "$GITHUB_STEP_SUMMARY"
