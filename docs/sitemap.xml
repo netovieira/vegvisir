@@ -6,7 +6,7 @@
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
     <image:image>
-      <image:loc>https://images.weserv.nl/?url=netovieira.github.io/vegvisir/og.svg&amp;w=1200&amp;h=630&amp;output=png</image:loc>
+      <image:loc>https://images.weserv.nl/?url=netovieira.github.io/vegvisir/og.svg%3Fv%3D2&amp;w=1200&amp;h=630&amp;output=png</image:loc>
       <image:title>Vegvísir — Valheim Mod Sync, Updater &amp; Launcher</image:title>
       <image:caption>Launcher gratuito que sincroniza o modpack do servidor Valheim antes de o jogo abrir.</image:caption>
     </image:image>

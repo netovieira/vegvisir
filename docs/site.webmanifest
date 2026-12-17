@@ -16,13 +16,13 @@
       "purpose": "any"
     },
     {
-      "src": "https://images.weserv.nl/?url=netovieira.github.io/vegvisir/favicon.svg&w=180&h=180&output=png",
+      "src": "https://images.weserv.nl/?url=netovieira.github.io/vegvisir/favicon.svg%3Fv%3D2&w=180&h=180&output=png",
       "sizes": "180x180",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "https://images.weserv.nl/?url=netovieira.github.io/vegvisir/og.svg&w=1200&h=630&output=png",
+      "src": "https://images.weserv.nl/?url=netovieira.github.io/vegvisir/og.svg%3Fv%3D2&w=1200&h=630&output=png",
       "sizes": "1200x630",
       "type": "image/png",
       "purpose": "any"
