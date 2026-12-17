@@ -1,0 +1,189 @@
+# COPIAR para .github/workflows/smoke-test.yml pela interface do GitHub
+# (o conector do Muse não tem permissão de workflows: 403).
+#
+# Smoke test dos instaladores publicados: baixa os arquivos de nome fixo
+# da release, instala de verdade no runner e abre o app instalado.
+# O próprio Vegvísir captura a janela (VMMS_SCREENSHOT) e encerra; o
+# teste só passa se o processo terminar dentro do prazo, gerar um PNG
+# válido e gravar a linha de início no launcher.log.
+#
+# Cobertura: Windows (.exe NSIS silencioso), Linux (.deb instalado +
+# AppImage executado) e macOS (.pkg instalado). Não testa Steam,
+# Valheim, sincronização de mods nem o .dmg — isso continua manual.
+name: Smoke test instaladores
+run-name: Smoke test ${{ inputs.tag || 'latest' }}
+
+"on":
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da release (ex.: v2.1.2). Vazio = release mais recente."
+        required: false
+        type: string
+        default: ""
+  # Ao copiar/alterar este workflow no caminho real, ele se valida sozinho
+  # contra a release mais recente.
+  push:
+    paths:
+      - ".github/workflows/smoke-test.yml"
+  # Vigia semanal: pega instalador que quebrou sem ninguém perceber.
+  schedule:
+    - cron: "0 12 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smoke-test-${{ inputs.tag || 'latest' }}
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    name: Instalar e abrir (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            asset: Vegvisir-win-x64.exe
+          - os: ubuntu-latest
+            asset: Vegvisir-linux-amd64.deb
+          - os: macos-latest
+            asset: Vegvisir-mac.pkg
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Baixar instalador da release
+        shell: bash
+        run: |
+          mkdir -p assets smoke
+          if [ -n "$TAG" ]; then
+            gh release download "$TAG" --pattern '${{ matrix.asset }}' --dir assets --clobber
+          else
+            gh release download --pattern '${{ matrix.asset }}' --dir assets --clobber
+          fi
+          if [ "${{ matrix.os }}" = "ubuntu-latest" ]; then
+            if [ -n "$TAG" ]; then
+              gh release download "$TAG" --pattern 'Vegvisir-linux-x86_64.AppImage' --dir assets --clobber
+            else
+              gh release download --pattern 'Vegvisir-linux-x86_64.AppImage' --dir assets --clobber
+            fi
+          fi
+          ls -la assets
+          test -s 'assets/${{ matrix.asset }}'
+
+      - name: Linux — instalar .deb, abrir e abrir o AppImage
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y xvfb ./assets/Vegvisir-linux-amd64.deb
+          EXE="$(command -v vegvisir || true)"
+          if [ -z "$EXE" ]; then EXE=/opt/Vegvisir/vegvisir; fi
+          test -x "$EXE"
+          export HOME="$PWD/smoke-home-linux"
+          mkdir -p "$HOME" smoke
+          VMMS_SCREENSHOT="$PWD/smoke/linux-deb.png" \
+          VMMS_SCREENSHOT_DELAY_MS=5000 \
+          ELECTRON_DISABLE_SANDBOX=1 \
+            timeout 90 xvfb-run -a "$EXE" --no-sandbox --demo
+          test -s smoke/linux-deb.png
+          [ "$(head -c 8 smoke/linux-deb.png | od -An -tx1 | tr -d ' \n')" = "89504e470d0a1a0a" ]
+          grep -q '\] start ' "$HOME/.local/share/vegvisir/launcher.log"
+
+          chmod +x assets/Vegvisir-linux-x86_64.AppImage
+          VMMS_SCREENSHOT="$PWD/smoke/linux-appimage.png" \
+          VMMS_SCREENSHOT_DELAY_MS=5000 \
+          ELECTRON_DISABLE_SANDBOX=1 \
+            timeout 90 xvfb-run -a ./assets/Vegvisir-linux-x86_64.AppImage \
+              --appimage-extract-and-run --no-sandbox --demo
+          test -s smoke/linux-appimage.png
+          [ "$(head -c 8 smoke/linux-appimage.png | od -An -tx1 | tr -d ' \n')" = "89504e470d0a1a0a" ]
+          ls -la smoke
+
+      - name: Windows — instalar .exe silencioso e abrir
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = (Resolve-Path 'assets/Vegvisir-win-x64.exe').Path
+          $install = Start-Process $installer -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Instalador NSIS saiu com código $($install.ExitCode)" }
+
+          $candidates = @(
+            "$env:LOCALAPPDATA\Programs\Vegvisir\Vegvisir.exe",
+            "$env:ProgramFiles\Vegvisir\Vegvisir.exe",
+            "${env:ProgramFiles(x86)}\Vegvisir\Vegvisir.exe"
+          )
+          $exe = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $exe) {
+            $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Vegvisir.exe' -ErrorAction SilentlyContinue |
+              Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $exe) { throw 'Vegvisir.exe não encontrado depois da instalação silenciosa' }
+          Write-Host "Instalado em: $exe"
+
+          New-Item -ItemType Directory -Force smoke | Out-Null
+          $env:LOCALAPPDATA = (New-Item -ItemType Directory -Force 'smoke-home-windows\Local').FullName
+          $env:APPDATA = (New-Item -ItemType Directory -Force 'smoke-home-windows\Roaming').FullName
+          $env:VMMS_SCREENSHOT = (Join-Path (Resolve-Path smoke).Path 'windows.png')
+          $env:VMMS_SCREENSHOT_DELAY_MS = '5000'
+          $env:ELECTRON_DISABLE_SANDBOX = '1'
+          $app = Start-Process $exe -ArgumentList '--no-sandbox','--demo' -PassThru
+          if (-not $app.WaitForExit(90000)) {
+            Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+            throw 'Vegvísir não capturou a janela e encerrou em 90s'
+          }
+          if ($app.ExitCode -ne 0) { throw "Vegvísir saiu com código $($app.ExitCode)" }
+          $png = Get-Item $env:VMMS_SCREENSHOT
+          if ($png.Length -lt 10000) { throw "Screenshot pequeno demais: $($png.Length) bytes" }
+          $magic = [System.IO.File]::ReadAllBytes($png.FullName)[0..7] -join ','
+          if ($magic -ne '137,80,78,71,13,10,26,10') { throw 'Screenshot não é um PNG válido' }
+          $log = Join-Path $env:LOCALAPPDATA 'Vegvisir\launcher.log'
+          if (-not (Select-String -Path $log -Pattern '\] start ' -Quiet)) {
+            throw "launcher.log sem linha de início: $log"
+          }
+          Get-ChildItem smoke
+
+      - name: macOS — instalar .pkg e abrir
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo installer -pkg assets/Vegvisir-mac.pkg -target /
+          EXE=/Applications/Vegvisir.app/Contents/MacOS/Vegvisir
+          test -x "$EXE"
+          export HOME="$PWD/smoke-home-macos"
+          mkdir -p "$HOME" smoke
+          VMMS_SCREENSHOT="$PWD/smoke/macos.png" \
+          VMMS_SCREENSHOT_DELAY_MS=5000 \
+          ELECTRON_DISABLE_SANDBOX=1 \
+            "$EXE" --no-sandbox --demo &
+          APP_PID=$!
+          for _ in $(seq 1 90); do
+            if ! kill -0 "$APP_PID" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if kill -0 "$APP_PID" 2>/dev/null; then
+            kill "$APP_PID" || true
+            echo "Vegvísir não capturou a janela e encerrou em 90s"
+            exit 1
+          fi
+          wait "$APP_PID"
+          test -s smoke/macos.png
+          [ "$(head -c 8 smoke/macos.png | od -An -tx1 | tr -d ' \n')" = "89504e470d0a1a0a" ]
+          grep -q '\] start ' "$HOME/Library/Logs/Vegvisir/launcher.log"
+          ls -la smoke
+
+      - name: Guardar screenshots do smoke test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-${{ matrix.os }}
+          if-no-files-found: warn
+          path: smoke/*.png
