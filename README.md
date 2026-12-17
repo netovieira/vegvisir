@@ -12,6 +12,8 @@
 
 **[⬇️ Baixar a versão mais recente](https://github.com/netovieira/vegvisir/releases/latest)**
 
+**[☕ Apoie o projeto com um Pix](https://netovieira.github.io/vegvisir/apoio.html)**
+
 </div>
 
 ---
@@ -74,3 +76,11 @@ O Vegvísir ainda não tem certificado de assinatura pago, então o Windows (Sma
 Este repositório público guarda só as **releases e os instaladores** do Vegvísir. O código-fonte fica em repositório privado de desenvolvimento.
 
 *Vegvísir* é o símbolo viking conhecido como "mostrador do caminho", de *vegr*, caminho em nórdico antigo. É isso que ele faz: mostra o caminho, sincroniza os mods e leva você direto para o servidor certo. 🧭
+
+## ☕ Apoie o projeto
+
+O Vegvísir é gratuito e feito por uma pessoa só. Se ele te ajudou,
+você pode apoiar com um Pix de qualquer valor — QR Code e copia e
+cola em [APOIE.md](APOIE.md) ou na
+[página de apoio](https://netovieira.github.io/vegvisir/apoio.html).
+Só se quiser, sem obrigação nenhuma.

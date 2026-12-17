@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apoie o Vegvísir — Pix</title>
+<meta name="description" content="Apoie o Vegvísir com um Pix de qualquer valor. QR Code e Pix copia e cola, sem obrigação nenhuma.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#0b1420;color:#e8eef4}
+main{max-width:640px;margin:0 auto;padding:48px 20px 64px;text-align:center}
+h1{font-size:2rem;margin:0 0 12px} p{line-height:1.6;color:#c8d2d8}
+.qr{width:min(280px,80vw);height:auto;border-radius:12px;margin:24px auto 8px;display:block}
+code{display:block;word-break:break-all;background:rgba(255,255,255,.06);border:1px solid rgba(201,138,62,.35);
+border-radius:10px;padding:12px;font-size:.78rem;line-height:1.6;text-align:left;user-select:all}
+button{margin:16px 0 8px;background:#9c5f1d;color:#fdf3e0;border:1px solid #c98a3e;border-radius:10px;
+padding:12px 22px;font-size:1rem;cursor:pointer} button:hover{background:#b06d22}
+a{color:#2fc4b2} .small{font-size:.85rem;opacity:.8}
+</style>
+</head>
+<body>
+<main>
+<h1>Apoie o Vegvísir ☕</h1>
+<p>O Vegvísir é gratuito e feito por uma pessoa só. Se ele te ajudou a entrar
+no servidor com os mods certos, sem dor de cabeça, você pode apoiar o projeto
+com um Pix de qualquer valor — só se quiser, sem obrigação nenhuma.
+Nada do launcher fica atrás de pagamento.</p>
+<img class="qr" src="pix-qr.svg" alt="QR Code Pix para apoiar o Vegvísir" width="280" height="280">
+<p>Aponte a câmera do app do banco para o QR ou use o Pix copia e cola:</p>
+<code id="pix">00020126580014br.gov.bcb.pix01365858c738-727a-431b-b33b-a7d3f6a227575204000053039865802BR5919ANTHERO VIEIRA NETO6012SANTA ADELIA62070503***6304A293</code>
+<button type="button" id="copy">Copiar Pix (copia e cola)</button>
+<p class="small">Chave Pix aleatória: 5858c738-727a-431b-b33b-a7d3f6a22757<br>
+Você escolhe o valor no app do banco. Obrigado!</p>
+<p><a href="./">← Voltar ao site do Vegvísir</a></p>
+</main>
+<script>
+document.getElementById('copy').addEventListener('click', async function () {
+  try { await navigator.clipboard.writeText(document.getElementById('pix').textContent.trim()); this.textContent = 'Pix copiado!'; }
+  catch (e) { this.textContent = 'Selecione o código acima e copie'; }
+});
+</script>
+</body>
+</html>

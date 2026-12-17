@@ -5,10 +5,24 @@ entrar no servidor com os mods certos, sem dor de cabeça, você pode
 apoiar o projeto com um café — só se quiser, sem obrigação nenhuma.
 Nada do launcher fica atrás de pagamento.
 
-> O botão de apoio está sendo preparado. Assim que a conta estiver
-> ativa, os links aparecem aqui, no site e na aba **Sobre** do
-> launcher. Por enquanto, compartilhar o Vegvísir com quem joga com
-> você já ajuda demais. Obrigado!
+## Pix (qualquer valor)
+
+Aponte a câmera do app do banco para o QR Code ou use o Pix
+copia e cola. Você escolhe o valor.
+
+<img src="pix-qr.svg" alt="QR Code Pix para apoiar o Vegvísir" width="240">
+
+Pix copia e cola:
+
+```
+00020126580014br.gov.bcb.pix01365858c738-727a-431b-b33b-a7d3f6a227575204000053039865802BR5919ANTHERO VIEIRA NETO6012SANTA ADELIA62070503***6304A293
+```
+
+Chave Pix aleatória: `5858c738-727a-431b-b33b-a7d3f6a22757`
+
+Também dá para apoiar pela página
+[netovieira.github.io/vegvisir/apoio.html](https://netovieira.github.io/vegvisir/apoio.html)
+ou pelo diálogo **Sobre** (?) do launcher. Obrigado!
 
 ---
 
@@ -19,7 +33,6 @@ server with the right mods, headache-free, you can support the
 project with a coffee — only if you want to, no obligation at all.
 Nothing in the launcher is behind a paywall.
 
-> The support button is being set up. Once the account is live, the
-> links will show up here, on the website and in the launcher's
-> **About** tab. For now, sharing Vegvísir with the people you play
-> with already helps a lot. Thank you!
+Pix (Brazil) QR code and copy-and-paste code are above; you choose
+the amount in your banking app. Sharing Vegvísir with the people
+you play with also helps a lot. Thank you!
