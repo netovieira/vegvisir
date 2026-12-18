@@ -67,8 +67,18 @@ jobs:
           dotnet-version: "8.0.x"
       - name: Build ValheimLaunchIntent (Release)
         shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          dotnet build companion-mod/ValheimLaunchIntent/ValheimLaunchIntent.csproj -c Release
+          # Versao da release embutida na DLL: e ela que a
+          # autoatualizacao silenciosa no servidor dedicado compara
+          # com a ultima release p/ saber se baixa a nova.
+          TAG="$INPUT_TAG"
+          if [ -z "$TAG" ] && [ "${{ github.ref_type }}" = "tag" ]; then TAG="${{ github.ref_name }}"; fi
+          VERSION="${TAG#v}"
+          if [ -z "$VERSION" ]; then VERSION="0.0.0-dev"; fi
+          echo "Companion DLL versao: $VERSION"
+          dotnet build companion-mod/ValheimLaunchIntent/ValheimLaunchIntent.csproj -c Release -p:VegvisirVersion="$VERSION"
           DLL=companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll
           test -f "$DLL" || { echo "DLL não encontrada em $DLL"; find companion-mod -name '*.dll'; exit 1; }
           ls -la "$DLL"
