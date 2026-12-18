@@ -85,8 +85,15 @@ jobs:
           dotnet-version: "8.0.x"
       - name: Build ValheimLaunchIntent (Release)
         shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
-          dotnet build companion-mod/ValheimLaunchIntent/ValheimLaunchIntent.csproj -c Release
+          # Versao da release embutida na DLL (autoatualizacao
+          # silenciosa no servidor dedicado compara com a release).
+          VERSION="${TAG#v}"
+          if [ -z "$VERSION" ]; then VERSION="0.0.0-dev"; fi
+          echo "Companion DLL versao: $VERSION"
+          dotnet build companion-mod/ValheimLaunchIntent/ValheimLaunchIntent.csproj -c Release -p:VegvisirVersion="$VERSION"
           DLL=companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll
           test -f "$DLL" || { echo "DLL não encontrada em $DLL"; find companion-mod -name '*.dll'; exit 1; }
           ls -la "$DLL"
@@ -143,6 +150,9 @@ jobs:
             p.name = "vegvisir";
             p.build = Object.assign({}, p.build, {
               appId: "io.github.netovieira.vegvisir",
+              // Sem disableAsarIntegrity: nao existe no electron-builder
+              // 25 (schema rejeita) e o fuse de integridade do asar
+              // nunca e ligado, entao a troca leve segue valida.
               productName: "Vegvisir",
               artifactName: "Vegvisir-${version}-${os}-${arch}.${ext}",
               directories: { output: "release" },
@@ -157,6 +167,7 @@ jobs:
               deb: { depends: ["python3"], packageName: "vegvisir", afterInstall: "build/after-install.sh" },
               mac: { target: ["dmg", "pkg"], category: "public.app-category.games", icon: "build/icon.png" }
             });
+            delete p.build.disableAsarIntegrity;
             if (p.build.nsis) { delete p.build.nsis.installerIcon; delete p.build.nsis.uninstallerIcon; }
             fs.writeFileSync("package.json", JSON.stringify(p, null, 2));
           '
@@ -194,6 +205,40 @@ jobs:
           for f in release/Vegvisir-*-mac-*.pkg; do [ -f "$f" ] && cp "$f" release/Vegvisir-mac.pkg; done
           ls -la release/
           test -f release/Vegvisir-mac.dmg && test -f release/Vegvisir-mac.pkg
+      - name: Pacote leve de autoatualização (update.zip)
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          # Mesmo pacote leve do fluxo principal, por arquitetura
+          # presente no unpacked (mac = x64, mac-arm64, mac-universal).
+          VERSION="${TAG#v}"
+          ELECTRON_VERSION="$(node -p "require('./electron/node_modules/electron/package.json').version")"
+          ELECTRON_MAJOR="${ELECTRON_VERSION%%.*}"
+          shopt -s nullglob
+          found=0
+          for app in electron/release/mac*/Vegvisir.app; do
+            dir="$(basename "$(dirname "$app")")"
+            case "$dir" in
+              mac) ARCHS="x64" ;;
+              mac-arm64) ARCHS="arm64" ;;
+              # Universal: o conteudo do pacote (asar/backend/DLL) e
+              # o mesmo p/ as duas arquiteturas; gera um zip p/ cada
+              # nome que o launcher procura.
+              mac-universal) ARCHS="x64 arm64" ;;
+              *) echo "ignorando $app"; continue ;;
+            esac
+            for ARCH in $ARCHS; do
+              python3 scripts/make-update-zip.py \
+                --resources "$app/Contents/Resources" \
+                --out "electron/release/Vegvisir-update-mac-${ARCH}-electron${ELECTRON_MAJOR}.zip" \
+                --version "$VERSION" --platform mac --arch "$ARCH" \
+                --electron "$ELECTRON_VERSION"
+            done
+            found=1
+          done
+          test "$found" = 1
+          ls -la electron/release/Vegvisir-update-*.zip
       - uses: actions/upload-artifact@v4
         with:
           name: installers-macos
@@ -201,6 +246,7 @@ jobs:
           path: |
             electron/release/*.dmg
             electron/release/*.pkg
+            electron/release/Vegvisir-update-*.zip
 
   publish:
     name: Anexar macOS na release
@@ -230,3 +276,4 @@ jobs:
           files: |
             dist-release/**/*.dmg
             dist-release/**/*.pkg
+            dist-release/**/Vegvisir-update-*.zip

@@ -67,8 +67,18 @@ jobs:
           dotnet-version: "8.0.x"
       - name: Build ValheimLaunchIntent (Release)
         shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          dotnet build companion-mod/ValheimLaunchIntent/ValheimLaunchIntent.csproj -c Release
+          # Versao da release embutida na DLL: e ela que a
+          # autoatualizacao silenciosa no servidor dedicado compara
+          # com a ultima release p/ saber se baixa a nova.
+          TAG="$INPUT_TAG"
+          if [ -z "$TAG" ] && [ "${{ github.ref_type }}" = "tag" ]; then TAG="${{ github.ref_name }}"; fi
+          VERSION="${TAG#v}"
+          if [ -z "$VERSION" ]; then VERSION="0.0.0-dev"; fi
+          echo "Companion DLL versao: $VERSION"
+          dotnet build companion-mod/ValheimLaunchIntent/ValheimLaunchIntent.csproj -c Release -p:VegvisirVersion="$VERSION"
           DLL=companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll
           test -f "$DLL" || { echo "DLL não encontrada em $DLL"; find companion-mod -name '*.dll'; exit 1; }
           ls -la "$DLL"
@@ -96,11 +106,13 @@ jobs:
             builder_flag: --win
             artifacts: |
               electron/release/*.exe
+              electron/release/Vegvisir-update-*.zip
           - os: ubuntu-latest
             builder_flag: --linux
             artifacts: |
               electron/release/*.deb
               electron/release/*.AppImage
+              electron/release/Vegvisir-update-*.zip
     runs-on: ${{ matrix.os }}
     env:
       # Assinatura Windows (opcional, mas recomendada p/ reduzir falsos
@@ -176,6 +188,10 @@ jobs:
             p.name = "vegvisir";
             p.build = Object.assign({}, p.build, {
               appId: "io.github.netovieira.vegvisir",
+              // Sem disableAsarIntegrity: a propriedade nao existe no
+              // electron-builder 25 (schema rejeita e o build quebra) e
+              // nao e necessaria p/ troca leve do app.asar, pois o fuse
+              // EnableEmbeddedAsarIntegrityValidation nunca e ligado.
               productName: "Vegvisir",
               artifactName: "Vegvisir-${version}-${os}-${arch}.${ext}",
               directories: { output: "release" },
@@ -201,6 +217,7 @@ jobs:
               mac: { target: ["dmg", "pkg"], category: "public.app-category.games", icon: "build/icon.png" }
             });
             // Icone gerado de build/make-icon.py; builder gera ico/icns do PNG.
+            delete p.build.disableAsarIntegrity;
             if (p.build.nsis) { delete p.build.nsis.installerIcon; delete p.build.nsis.uninstallerIcon; }
             fs.writeFileSync("package.json", JSON.stringify(p, null, 2));
           '
@@ -253,6 +270,32 @@ jobs:
           for f in release/Vegvisir-*-mac-*.dmg; do [ -f "$f" ] && cp "$f" release/Vegvisir-mac.dmg; done
           for f in release/Vegvisir-*-mac-*.pkg; do [ -f "$f" ] && cp "$f" release/Vegvisir-mac.pkg; done
           ls -la release/
+      - name: Pacote leve de autoatualização (update.zip)
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          # app.asar + backend + DLL companion + scripts do unpacked,
+          # poucos MB: o launcher baixa isto em vez do instalador
+          # inteiro quando a geracao do Electron e a mesma. O nome
+          # carrega sistema/arch/geracao p/ o launcher so aceitar o
+          # pacote que cabe no runtime instalado.
+          TAG="$INPUT_TAG"
+          if [ -z "$TAG" ] && [ "${{ github.ref_type }}" = "tag" ]; then TAG="${{ github.ref_name }}"; fi
+          VERSION="${TAG#v}"
+          ELECTRON_VERSION="$(node -p "require('./electron/node_modules/electron/package.json').version")"
+          ELECTRON_MAJOR="${ELECTRON_VERSION%%.*}"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            PLATFORM=win; RESOURCES="electron/release/win-unpacked/resources"
+          else
+            PLATFORM=linux; RESOURCES="electron/release/linux-unpacked/resources"
+          fi
+          OUT="electron/release/Vegvisir-update-${PLATFORM}-x64-electron${ELECTRON_MAJOR}.zip"
+          PY="$(command -v python3 || command -v python)"
+          "$PY" scripts/make-update-zip.py --resources "$RESOURCES" \
+            --out "$OUT" --version "$VERSION" --platform "$PLATFORM" \
+            --arch x64 --electron "$ELECTRON_VERSION"
+          ls -la electron/release/Vegvisir-update-*.zip
       - name: Assinar instalador Windows com Azure Trusted Signing
         if: runner.os == 'Windows' && env.AZURE_CODESIGN_ACCOUNT != '' && env.AZURE_TENANT_ID != ''
         uses: azure/trusted-signing-action@v0.5.1
@@ -299,6 +342,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # Sem isto o disparo do fluxo macOS toma 403 (permissao do job
+      # substitui a do topo) e so o vigia salva, 30 min depois.
+      actions: write
     steps:
       - name: Baixar todos os artifacts
         uses: actions/download-artifact@v4
@@ -320,6 +366,7 @@ jobs:
             Baixe o instalador do seu sistema: Windows `.exe`, Linux `.deb`/`.AppImage`, macOS `.dmg`/`.pkg`.
             Os instaladores macOS são gerados num fluxo separado e podem aparecer nesta release alguns minutos depois dos demais.
             O `ValheimLaunchIntent-dll.zip` é o companion BepInEx, para instalação manual avançada — o instalador já cuida dele.
+            Os `Vegvisir-update-*.zip` são o pacote leve de autoatualização (app.asar + backend + DLL) que o launcher baixa sozinho; não precisa baixar na mão.
           # macOS sai num fluxo separado e anexa .dmg/.pkg depois;
           # sem isso, os padrões .dmg/.pkg sem match derrubam a
           # release inteira (Windows/Linux/DLL já prontos).
@@ -331,6 +378,7 @@ jobs:
             dist-release/**/*.dmg
             dist-release/**/*.pkg
             dist-release/**/ValheimLaunchIntent-dll.zip
+            dist-release/**/Vegvisir-update-*.zip
       - name: Disparar o fluxo macOS separado
         shell: bash
         env:
