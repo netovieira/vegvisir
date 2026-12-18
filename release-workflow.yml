@@ -188,10 +188,10 @@ jobs:
             p.name = "vegvisir";
             p.build = Object.assign({}, p.build, {
               appId: "io.github.netovieira.vegvisir",
-              // Autoatualizacao leve troca o app.asar (checksum do
-              // pacote conferido antes); integridade embutida do
-              // asar impediria a troca.
-              disableAsarIntegrity: true,
+              // Sem disableAsarIntegrity: a propriedade nao existe no
+              // electron-builder 25 (schema rejeita e o build quebra) e
+              // nao e necessaria p/ troca leve do app.asar, pois o fuse
+              // EnableEmbeddedAsarIntegrityValidation nunca e ligado.
               productName: "Vegvisir",
               artifactName: "Vegvisir-${version}-${os}-${arch}.${ext}",
               directories: { output: "release" },
@@ -217,6 +217,7 @@ jobs:
               mac: { target: ["dmg", "pkg"], category: "public.app-category.games", icon: "build/icon.png" }
             });
             // Icone gerado de build/make-icon.py; builder gera ico/icns do PNG.
+            delete p.build.disableAsarIntegrity;
             if (p.build.nsis) { delete p.build.nsis.installerIcon; delete p.build.nsis.uninstallerIcon; }
             fs.writeFileSync("package.json", JSON.stringify(p, null, 2));
           '

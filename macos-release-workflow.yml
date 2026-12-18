@@ -150,7 +150,9 @@ jobs:
             p.name = "vegvisir";
             p.build = Object.assign({}, p.build, {
               appId: "io.github.netovieira.vegvisir",
-              disableAsarIntegrity: true,
+              // Sem disableAsarIntegrity: nao existe no electron-builder
+              // 25 (schema rejeita) e o fuse de integridade do asar
+              // nunca e ligado, entao a troca leve segue valida.
               productName: "Vegvisir",
               artifactName: "Vegvisir-${version}-${os}-${arch}.${ext}",
               directories: { output: "release" },
@@ -165,6 +167,7 @@ jobs:
               deb: { depends: ["python3"], packageName: "vegvisir", afterInstall: "build/after-install.sh" },
               mac: { target: ["dmg", "pkg"], category: "public.app-category.games", icon: "build/icon.png" }
             });
+            delete p.build.disableAsarIntegrity;
             if (p.build.nsis) { delete p.build.nsis.installerIcon; delete p.build.nsis.uninstallerIcon; }
             fs.writeFileSync("package.json", JSON.stringify(p, null, 2));
           '
