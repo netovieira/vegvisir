@@ -61,17 +61,28 @@ jobs:
         shell: bash
         run: |
           mkdir -p assets smoke
-          if [ -n "$TAG" ]; then
-            gh release download "$TAG" --pattern '${{ matrix.asset }}' --dir assets --clobber
-          else
-            gh release download --pattern '${{ matrix.asset }}' --dir assets --clobber
+          # Resolve a tag de verdade: sem isso, um smoke disparado no meio
+          # de uma release testa a release anterior chamando de "latest"
+          # (foi o que aconteceu em 2026-12-18: subject v2.2.2, binario
+          # v2.2.1) e pode pegar asset ainda subindo (macOS vai separado).
+          if [ -z "$TAG" ]; then
+            TAG="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)"
           fi
+          echo "Smoke testando a release: $TAG"
+          baixar() {
+            for tentativa in $(seq 1 15); do
+              if gh release download "$TAG" --pattern "$1" --dir assets --clobber; then
+                return 0
+              fi
+              echo "Asset $1 ainda nao esta na release $TAG (tentativa $tentativa/15); aguardando..."
+              sleep 20
+            done
+            echo "Asset $1 nao apareceu na release $TAG"
+            return 1
+          }
+          baixar '${{ matrix.asset }}'
           if [ "${{ matrix.os }}" = "ubuntu-latest" ]; then
-            if [ -n "$TAG" ]; then
-              gh release download "$TAG" --pattern 'Vegvisir-linux-x86_64.AppImage' --dir assets --clobber
-            else
-              gh release download --pattern 'Vegvisir-linux-x86_64.AppImage' --dir assets --clobber
-            fi
+            baixar 'Vegvisir-linux-x86_64.AppImage'
           fi
           ls -la assets
           test -s 'assets/${{ matrix.asset }}'
@@ -120,12 +131,33 @@ jobs:
             "$env:ProgramFiles\Vegvisir\Vegvisir.exe",
             "${env:ProgramFiles(x86)}\Vegvisir\Vegvisir.exe"
           )
-          $exe = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $exe) {
-            $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Vegvisir.exe' -ErrorAction SilentlyContinue |
-              Select-Object -First 1 -ExpandProperty FullName
+          # O NSIS silencioso pode devolver o controle antes de terminar
+          # de extrair (processo filho): procurar/abrir o exe na hora e
+          # corrida. Espera o exe E o app.asar existirem com tamanho
+          # estavel antes de considerar instalado.
+          $exe = $null
+          $deadline = (Get-Date).AddSeconds(60)
+          while ((Get-Date) -lt $deadline) {
+            $found = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+            if (-not $found) {
+              $found = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Vegvisir.exe' -ErrorAction SilentlyContinue |
+                Select-Object -First 1 -ExpandProperty FullName
+            }
+            if ($found) {
+              $asar = Join-Path (Split-Path $found) 'resources\app.asar'
+              if (Test-Path $asar) {
+                $size1 = (Get-Item $asar).Length
+                Start-Sleep -Seconds 1
+                if ((Get-Item $asar).Length -eq $size1 -and $size1 -gt 0) { $exe = $found; break }
+              }
+            }
+            Start-Sleep -Seconds 1
           }
-          if (-not $exe) { throw 'Vegvisir.exe não encontrado depois da instalação silenciosa' }
+          if (-not $exe) {
+            Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -ErrorAction SilentlyContinue |
+              Select-Object -First 50 -ExpandProperty FullName | Write-Host
+            throw 'Vegvisir.exe (com resources\app.asar estavel) não encontrado 60s depois da instalação silenciosa'
+          }
           Write-Host "Instalado em: $exe"
 
           New-Item -ItemType Directory -Force smoke | Out-Null
@@ -134,17 +166,35 @@ jobs:
           $env:VMMS_SCREENSHOT = (Join-Path (Resolve-Path smoke).Path 'windows.png')
           $env:VMMS_SCREENSHOT_DELAY_MS = '5000'
           $env:ELECTRON_DISABLE_SANDBOX = '1'
-          $app = Start-Process $exe -ArgumentList '--no-sandbox','--demo' -PassThru
-          if (-not $app.WaitForExit(90000)) {
-            Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
-            throw 'Vegvísir não capturou a janela e encerrou em 90s'
+          # Uma retentativa: captura de janela em runner Windows sem
+          # desktop de verdade pode falhar uma vez sem ser defeito do
+          # app. Se falhar as duas, os logs vao pro artifact (abaixo).
+          $log = Join-Path $env:LOCALAPPDATA 'Vegvisir\launcher.log'
+          $ok = $false
+          foreach ($attempt in 1..2) {
+            Remove-Item $env:VMMS_SCREENSHOT -ErrorAction SilentlyContinue
+            $app = Start-Process $exe -ArgumentList '--no-sandbox','--demo' -PassThru `
+              -RedirectStandardOutput "smoke/windows-app-$attempt.out.log" `
+              -RedirectStandardError "smoke/windows-app-$attempt.err.log"
+            if (-not $app.WaitForExit(90000)) {
+              Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+              Write-Host "Tentativa $attempt: nao capturou a janela e encerrou em 90s"
+            } elseif ($app.ExitCode -ne 0) {
+              Write-Host "Tentativa $attempt: Vegvisir saiu com codigo $($app.ExitCode)"
+            } elseif (-not (Test-Path $env:VMMS_SCREENSHOT)) {
+              Write-Host "Tentativa $attempt: saiu 0 mas sem screenshot"
+            } else {
+              $ok = $true; break
+            }
+            if (Test-Path $log) { Write-Host '--- launcher.log (tail) ---'; Get-Content $log -Tail 40 }
+            Get-Content "smoke/windows-app-$attempt.err.log" -Tail 40 -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
           }
-          if ($app.ExitCode -ne 0) { throw "Vegvísir saiu com código $($app.ExitCode)" }
+          if (-not $ok) { throw 'Vegvísir não abriu/capturou a janela no Windows em 2 tentativas (logs no artifact)' }
           $png = Get-Item $env:VMMS_SCREENSHOT
           if ($png.Length -lt 10000) { throw "Screenshot pequeno demais: $($png.Length) bytes" }
           $magic = [System.IO.File]::ReadAllBytes($png.FullName)[0..7] -join ','
           if ($magic -ne '137,80,78,71,13,10,26,10') { throw 'Screenshot não é um PNG válido' }
-          $log = Join-Path $env:LOCALAPPDATA 'Vegvisir\launcher.log'
           if (-not (Select-String -Path $log -Pattern '\] start ' -Quiet)) {
             throw "launcher.log sem linha de início: $log"
           }
@@ -180,10 +230,13 @@ jobs:
           grep -q '\] start ' "$HOME/Library/Logs/Vegvisir/launcher.log"
           ls -la smoke
 
-      - name: Guardar screenshots do smoke test
+      - name: Guardar screenshots e logs do smoke test
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: smoke-${{ matrix.os }}
           if-no-files-found: warn
-          path: smoke/*.png
+          path: |
+            smoke/*.png
+            smoke/*.log
+
