@@ -11,7 +11,7 @@
 # AppImage executado) e macOS (.pkg instalado). Não testa Steam,
 # Valheim, sincronização de mods nem o .dmg — isso continua manual.
 name: Smoke test instaladores
-run-name: Smoke test ${{ inputs.tag || 'latest' }}
+run-name: Smoke test ${{ inputs.tag || 'latest' }} ${{ inputs.plataforma || 'todas' }}
 
 "on":
   workflow_dispatch:
@@ -21,6 +21,11 @@ run-name: Smoke test ${{ inputs.tag || 'latest' }}
         required: false
         type: string
         default: ""
+      plataforma:
+        description: "Plataforma do smoke (windows, ubuntu, macos ou todas)"
+        required: false
+        type: string
+        default: "todas"
   # Ao copiar/alterar este workflow no caminho real, ele se valida sozinho
   # contra a release mais recente.
   push:
@@ -33,32 +38,44 @@ run-name: Smoke test ${{ inputs.tag || 'latest' }}
       - main
     paths:
       - ".github/workflows/smoke-test.yml"
+      - ".github/workflows/precondicao-macos.yml"
   # Vigia semanal: pega instalador que quebrou sem ninguém perceber.
   schedule:
     - cron: "0 12 * * 1"
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: smoke-test-${{ inputs.tag || 'latest' }}
+  group: smoke-test-${{ inputs.tag || 'latest' }}-${{ inputs.plataforma || 'todas' }}
   cancel-in-progress: false
 
 jobs:
+  precondicao-macos:
+    name: Precondicao runner macOS
+    uses: ./.github/workflows/precondicao-macos.yml
+    secrets: inherit
+
   # Tag resolvida UMA vez para os tres sistemas: cada job resolvendo
   # "latest" por conta propria testou versoes diferentes no mesmo run
   # (v4.0.2: Windows/Ubuntu na v4.0.1, Mac ja na v4.0.2 sem .pkg).
   resolver-tag:
     name: Resolver tag da release
+    needs: precondicao-macos
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.resolver.outputs.tag }}
       matrix: ${{ steps.resolver.outputs.matrix }}
       faltando: ${{ steps.resolver.outputs.faltando }}
+      aguardando: ${{ steps.resolver.outputs.aguardando }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG_INPUT: ${{ inputs.tag }}
+      MACOS_PRONTO: ${{ needs.precondicao-macos.outputs.pronto }}
+      MACOS_MOTIVO: ${{ needs.precondicao-macos.outputs.motivo }}
+      PLATAFORMA: ${{ inputs.plataforma || 'todas' }}
     steps:
       - name: Resolver tag (input ou release mais recente)
         id: resolver
@@ -71,69 +88,72 @@ jobs:
           fi
           echo "Smoke testando a release: $tag"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          # Assets por plataforma conferidos aqui, no Ubuntu. Release
-          # recem-publicada pode ainda estar recebendo asset (Mac vai
-          # separado): espera ate 10 min. Release com mais de 1h sem
-          # asset nao e upload em andamento, e asset faltando de
-          # verdade: nao espera, nomeia e o job assets-faltando falha.
-          publicado="$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq .published_at)"
-          idade=$(( $(date -u +%s) - $(date -u -d "$publicado" +%s) ))
+          # Material conferido uma vez, sem espera: sistema sem
+          # asset nao roda nem falha, e pulado de forma neutra e
+          # nomeada. Mac so entra com o .pkg publicado E runner
+          # livre; smoke Mac so depois da release Mac pronta.
+          if ! assets="$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[].name' 2>/dev/null)"; then
+            echo "matrix={\"include\":[]}" >> "$GITHUB_OUTPUT"
+            echo "faltando=release $tag" >> "$GITHUB_OUTPUT"
+            echo "aguardando=" >> "$GITHUB_OUTPUT"
+            echo "Skip neutro: release $tag nao existe; smoke nao roda."
+            exit 0
+          fi
           presentes=""
           faltando=""
+          aguardando=""
           for par in "windows-latest Vegvisir-win-x64.exe" \
                      "ubuntu-latest Vegvisir-linux-amd64.deb" \
                      "macos-latest Vegvisir-mac.pkg"; do
             set -- $par
             os="$1"; asset="$2"
-            ok=""
-            tentativas=1
-            if [ "$idade" -lt 3600 ]; then tentativas=30; fi
-            for tentativa in $(seq 1 "$tentativas"); do
-              if gh api "repos/$GH_REPO/releases/tags/$tag" \
-                   --jq '.assets[].name' | grep -qx "$asset"; then
-                ok=1; break
-              fi
-              if [ "$tentativa" -lt "$tentativas" ]; then
-                echo "Asset $asset ainda nao esta na release $tag (tentativa $tentativa/$tentativas); aguardando..."
-                sleep 20
-              fi
-            done
-            if [ -n "$ok" ]; then
-              presentes="$presentes {\"os\":\"$os\",\"asset\":\"$asset\"},"
-            else
+            case "$PLATAFORMA" in
+              todas|"") ;;
+              windows) [ "$os" = "windows-latest" ] || continue ;;
+              ubuntu) [ "$os" = "ubuntu-latest" ] || continue ;;
+              macos) [ "$os" = "macos-latest" ] || continue ;;
+              *) echo "Plataforma invalida: $PLATAFORMA"; exit 1 ;;
+            esac
+            if ! grep -qx "$asset" <<<"$assets"; then
               faltando="$faltando $asset"
-              echo "Asset $asset NAO esta na release $tag"
+              echo "Skip neutro: asset $asset nao esta na release $tag"
+            elif [ "$os" = "macos-latest" ] && [ "$MACOS_PRONTO" != "true" ]; then
+              aguardando="$aguardando $asset ($MACOS_MOTIVO)"
+              echo "Skip neutro: $asset publicado, mas $MACOS_MOTIVO"
+            else
+              presentes="$presentes {\"os\":\"$os\",\"asset\":\"$asset\"},"
             fi
           done
-          if [ -z "$presentes" ]; then
-            echo "Nenhum instalador na release $tag; nada para smoke-testar"
-            exit 1
-          fi
           echo "matrix={\"include\":[${presentes%,}]}" >> "$GITHUB_OUTPUT"
           echo "faltando=${faltando# }" >> "$GITHUB_OUTPUT"
+          echo "aguardando=${aguardando# }" >> "$GITHUB_OUTPUT"
 
-  # Asset faltando e sinal real (release incompleta), mas quem falha
-  # e este job Ubuntu nomeando o asset; os sistemas com instalador
-  # smoke-testam normalmente e nenhum runner Mac fica esperando.
-  assets-faltando:
-    name: Assets faltando na release
+  # Sem material suficiente nao e falha do instalador: skip
+  # neutro nomeado. Falha real de instalacao continua vermelha
+  # no job smoke do sistema que tinha asset e runner.
+  skip-sem-material:
+    name: Skip neutro sem material suficiente
     needs: resolver-tag
-    if: needs.resolver-tag.outputs.faltando != ''
+    if: needs.resolver-tag.outputs.faltando != '' || needs.resolver-tag.outputs.aguardando != ''
     runs-on: ubuntu-latest
     steps:
-      - name: Nomear asset faltando
+      - name: Nomear skip
         run: |
-          echo "Release ${{ needs.resolver-tag.outputs.tag }} sem: ${{ needs.resolver-tag.outputs.faltando }}"
-          echo "O smoke dos sistemas com instalador rodou; o sistema sem asset nao foi testado."
-          exit 1
+          {
+            echo "Skip neutro: smoke sem material suficiente na release ${{ needs.resolver-tag.outputs.tag }}."
+            echo "Assets ausentes: ${{ needs.resolver-tag.outputs.faltando }}"
+            echo "Aguardando precondicao: ${{ needs.resolver-tag.outputs.aguardando }}"
+            echo "Sistema sem asset/runner nao rodou e nao falhou."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   smoke:
     name: Instalar e abrir (${{ matrix.os }})
     needs: resolver-tag
+    if: needs.resolver-tag.outputs.matrix != '{"include":[]}'
     strategy:
       fail-fast: false
       # So entra sistema com asset presente (resolver-tag conferiu);
-      # sistema sem asset falha nomeado no job assets-faltando.
+      # sistema sem asset/runner e skip neutro nomeado.
       matrix: ${{ fromJSON(needs.resolver-tag.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15

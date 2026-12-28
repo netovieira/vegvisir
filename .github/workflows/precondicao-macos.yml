@@ -1,0 +1,57 @@
+# Precondicao de runner macOS, fonte unica para smoke, testes,
+# release Mac e vigia. Sem runner livre comprovado, a etapa Mac nao
+# entra na fila para ser cancelada: ela e pulada de forma neutra e
+# nomeada por quem chama. Falha ao consultar a API e falha real.
+name: Precondicao runner macOS
+
+"on":
+  workflow_call:
+    outputs:
+      pronto:
+        description: "true se nenhum job macOS esta na fila ou rodando"
+        value: ${{ jobs.check.outputs.pronto }}
+      motivo:
+        description: "Motivo nomeado quando nao esta pronto"
+        value: ${{ jobs.check.outputs.motivo }}
+
+permissions:
+  actions: read
+
+jobs:
+  check:
+    name: Runner macOS livre?
+    runs-on: ubuntu-latest
+    outputs:
+      pronto: ${{ steps.check.outputs.pronto }}
+      motivo: ${{ steps.check.outputs.motivo }}
+    steps:
+      - name: Conferir fila macOS
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ATUAL: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          ocupado=""
+          for status in queued in_progress; do
+            for run_id in $(gh api "repos/$GH_REPO/actions/runs?status=$status&per_page=50" \
+                --jq '.workflow_runs[].id'); do
+              if [ "$run_id" = "$RUN_ATUAL" ]; then continue; fi
+              if gh api "repos/$GH_REPO/actions/runs/$run_id/jobs?per_page=100" \
+                  --jq '.jobs[] | select(.status == "queued" or .status == "in_progress") | .name' \
+                  | grep -qi 'macos'; then
+                ocupado="job macOS $status no run $run_id"
+                break 2
+              fi
+            done
+          done
+          if [ -n "$ocupado" ]; then
+            echo "pronto=false" >> "$GITHUB_OUTPUT"
+            echo "motivo=runner macOS sem material suficiente: $ocupado" >> "$GITHUB_OUTPUT"
+            echo "Skip neutro: runner macOS sem material suficiente: $ocupado" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "pronto=true" >> "$GITHUB_OUTPUT"
+            echo "motivo=" >> "$GITHUB_OUTPUT"
+          fi

@@ -16,10 +16,32 @@ name: Bateria de testes (plataforma)
         required: false
         type: string
         default: "main"
+    outputs:
+      pronto:
+        description: "false quando a etapa foi pulada sem material suficiente"
+        value: ${{ jobs.precondicao.outputs.pronto }}
 
 jobs:
+  precondicao:
+    name: Precondicao da plataforma
+    if: inputs.os == 'macos-latest'
+    uses: ./.github/workflows/precondicao-macos.yml
+    secrets: inherit
+
+  skip-sem-material:
+    name: Skip neutro sem material suficiente (${{ inputs.os }})
+    needs: precondicao
+    if: inputs.os == 'macos-latest' && needs.precondicao.outputs.pronto != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Nomear skip
+        run: >-
+          echo "Skip neutro: ${{ needs.precondicao.outputs.motivo }}" >> "$GITHUB_STEP_SUMMARY"
+
   testes:
     name: Bateria de testes (${{ inputs.os }})
+    needs: precondicao
+    if: always() && (inputs.os != 'macos-latest' || needs.precondicao.outputs.pronto == 'true')
     runs-on: ${{ inputs.os }}
     steps:
       - name: Checkout do repositorio privado

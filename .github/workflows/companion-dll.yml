@@ -1,14 +1,24 @@
 # Companion DLL (net472) — gerada UMA vez e reutilizada.
-# Os três fluxos de release (Windows, Ubuntu, macOS) chamam este
-# arquivo. A DLL pronta fica em cache (actions/cache) com chave =
-# tag + hash do código do companion: o primeiro fluxo da sequência
-# builda e grava o cache, os seguintes só restauram — sem gerar a
-# mesma DLL três vezes. Se um fluxo rodar sozinho com o cache frio
-# (tag nova, código mudou ou cache expirou), ele builda aqui mesmo:
-# nenhum sistema depende do outro nem fica travado esperando.
+# Workflow separado: disparado pela release, builda/cacheia a DLL
+# e so entao dispara os instaladores Windows, Ubuntu e macOS,
+# cada um no workflow dele, em paralelo e independente: falha de
+# uma plataforma nao para as outras. Os instaladores tambem chamam
+# este arquivo como reutilizavel para restaurar a DLL do cache;
+# sozinho com cache frio, builda aqui mesmo.
 name: Companion DLL (cache único)
 
 "on":
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da release (versão embutida na DLL)"
+        required: true
+        type: string
+      code_ref:
+        description: "Branch/tag do código no repo privado"
+        required: false
+        type: string
+        default: "main"
   workflow_call:
     inputs:
       tag:
@@ -99,8 +109,39 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.artifact_name }}
+          name: ${{ inputs.artifact_name || 'companion-dll' }}
           if-no-files-found: error
           path: |
             companion-cache/ValheimLaunchIntent.dll
             companion-cache/ValheimLaunchIntent-dll.zip
+
+  dispara-instaladores:
+    name: Disparar instaladores Windows, Ubuntu e macOS
+    needs: companion
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Disparar os tres workflows independentes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          CODE_REF: ${{ inputs.code_ref || 'main' }}
+        run: |
+          set -uo pipefail
+          falhas=""
+          for workflow in windows-release.yml ubuntu-release.yml macos-release.yml; do
+            if gh workflow run "$workflow" --ref main -f tag="$TAG" -f code_ref="$CODE_REF"; then
+              echo "Disparado: $workflow"
+            else
+              echo "::error::Falha real ao disparar $workflow"
+              falhas="$falhas $workflow"
+            fi
+          done
+          if [ -n "$falhas" ]; then
+            echo "Instaladores nao disparados:$falhas (os demais foram disparados e seguem independentes)"
+            exit 1
+          fi

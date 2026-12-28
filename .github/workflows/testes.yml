@@ -12,6 +12,10 @@ on:
 # Dispatch a cada commit + schedule empilhavam job Mac competindo
 # pelo mesmo pool; um run de testes por vez, sem cancelar o que ja
 # esta rodando.
+permissions:
+  contents: read
+  actions: read
+
 concurrency:
   group: testes
   cancel-in-progress: false

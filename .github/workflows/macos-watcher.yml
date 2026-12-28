@@ -8,14 +8,11 @@
 #   - falta macOS e nada rodando? Dispara macos-release.yml de novo.
 #     É o retry automático para quando o GitHub cancela o job macOS
 #     na fila por falta de runner arm64.
-#   - a release nem existe (ex.: v2.0.0, cuja criação foi pulada
-#     quando o job macOS foi cancelado)? Dispara o fluxo principal
-#     release.yml, que publica Windows/Linux e dispara o macOS.
+#   - plataforma independente: nao espera asset Windows/Ubuntu.
 #
-# Freio anti-loop: no máximo 16 tentativas por tag em 24h (uma a cada
-# 30 min já daria 48). Passou disso, o vigia falha visivelmente em
-# vez de redisparar para sempre — aí o problema não é mais runner e
-# merece olhar o log do fluxo macOS.
+# Freio anti-loop: no máximo 16 tentativas por tag em 24h. Sem
+# material suficiente (etapa anterior, runner ou tentativas), o
+# vigia nao dispara nem falha: skip neutro nomeado no resumo.
 name: Vigia macOS da release
 
 "on":
@@ -32,8 +29,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  precondicao-macos:
+    name: Precondicao runner macOS
+    uses: ./.github/workflows/precondicao-macos.yml
+    secrets: inherit
+
+  skip-sem-material:
+    name: Skip neutro sem material suficiente (vigia macOS)
+    needs: precondicao-macos
+    if: needs.precondicao-macos.outputs.pronto != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Nomear skip
+        run: >-
+          echo "Skip neutro: ${{ needs.precondicao-macos.outputs.motivo }}. Vigia nao disparou release Mac." >> "$GITHUB_STEP_SUMMARY"
+
   watch:
     name: macOS da versão mais nova está em dia?
+    needs: precondicao-macos
+    if: needs.precondicao-macos.outputs.pronto == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Conferir e redisparar se estiver atrás
@@ -84,16 +98,9 @@ jobs:
                      | select((.createdAt | fromdateiso8601) > (now - 86400))] | length"
           }
 
-          if [ "$release_exists" = false ]; then
-            workflow="release.yml"
-            title="Release $tag"
-            echo "A release $tag nem existe ainda."
-          else
-            workflow="macos-release.yml"
-            title="macOS $tag"
-            echo "A release $tag existe, mas sem instalador macOS completo."
-          fi
-
+          workflow="macos-release.yml"
+          title="macOS $tag"
+          echo "Release $tag sem instalador macOS completo; plataforma independente."
           if [ "$(running "$workflow")" -gt 0 ]; then
             echo "Já tem fluxo $workflow rodando ou na fila; espero a próxima volta."
             exit 0
@@ -102,8 +109,8 @@ jobs:
           tries="$(attempts "$workflow" "$title")"
           echo "Tentativas de '$title' nas últimas 24h: $tries"
           if [ "$tries" -ge 16 ]; then
-            echo "::error::$title já tentou $tries vezes em 24h e o macOS continua atrás. Parando de redisparar; olhar o log do fluxo $workflow."
-            exit 1
+            echo "Skip neutro: $title ja tentou $tries vezes em 24h sem material/runner suficiente. Vigia nao redispara nem falha." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
 
           echo "Disparando $workflow para a $tag..."

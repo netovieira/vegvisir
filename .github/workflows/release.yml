@@ -1,11 +1,9 @@
-# Release do Vegvísir — disparador da sequência por sistema.
-# Cada sistema tem o fluxo dele (windows-release.yml,
-# ubuntu-release.yml, macos-release.yml), com a bateria de testes
-# dele barrando só o instalador dele. Este fluxo só dispara o
-# primeiro (Windows); cada um dispara o próximo no fim, dê certo
-# ou errado, então nenhum sistema trava o outro e as versões
-# podem diferir por sistema (cada fluxo aceita disparo sozinho,
-# com a tag que quiser).
+# Release do Vegvísir — workflows separados, um chama o outro.
+# Este fluxo dispara o companion-dll.yml; ele dispara os
+# instaladores Windows, Ubuntu e macOS em paralelo, cada um no
+# workflow dele e independente: erro no meio de uma plataforma
+# nao tenta a proxima parte dela, mas as outras continuam ate o
+# fim. Cada instalador dispara o smoke da propria plataforma.
 name: Release Vegvisir
 run-name: Release ${{ inputs.tag || github.ref_name }}
 
@@ -29,11 +27,11 @@ permissions:
   actions: write
 
 jobs:
-  dispara-windows:
-    name: Disparar o fluxo Windows (primeiro da sequência)
+  dispara-companion:
+    name: Disparar companion DLL
     runs-on: ubuntu-latest
     steps:
-      - name: Disparar windows-release.yml
+      - name: Disparar companion-dll.yml
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -41,5 +39,5 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
           CODE_REF: ${{ inputs.code_ref || 'main' }}
         run: |
-          gh workflow run windows-release.yml --ref main \
+          gh workflow run companion-dll.yml --ref main \
             -f tag="$TAG" -f code_ref="$CODE_REF"

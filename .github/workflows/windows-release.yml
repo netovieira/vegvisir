@@ -1,7 +1,8 @@
 # Release do Vegvísir — instalador Windows em fluxo PRÓPRIO.
 # Um sistema não trava o outro: a bateria de testes do Windows
 # barra só este instalador, e o próximo fluxo (Ubuntu) é
-# disparado no fim dê certo ou errado aqui. Cada fluxo também pode
+# independente das outras plataformas. No fim, com asset
+# publicado, dispara o smoke da propria plataforma. Tambem pode
 # ser disparado sozinho, com a tag que quiser: as versões podem
 # diferir por sistema.
 name: Release Vegvísir Windows
@@ -91,14 +92,13 @@ jobs:
             dist-release/**/ValheimLaunchIntent-dll.zip
 
   proximo:
-    name: Disparar o fluxo Ubuntu (dê certo ou errado aqui)
+    name: Disparar smoke windows so com asset publicado
     needs: [testes-windows, companion, build-windows, publish]
-    if: always()
     runs-on: ubuntu-latest
     permissions:
       actions: write
     steps:
-      - name: Disparar ubuntu-release.yml
+      - name: Disparar smoke-test.yml (windows)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -106,6 +106,14 @@ jobs:
           TAG: ${{ inputs.tag }}
           CODE_REF: ${{ inputs.code_ref || 'main' }}
         run: |
-          gh workflow run ubuntu-release.yml --ref main \
-            -f tag="$TAG" -f code_ref="$CODE_REF" \
-            || echo "::warning::Não consegui disparar o fluxo Ubuntu agora; ele pode ser disparado na mão."
+          set -euo pipefail
+          assets="$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[].name')"
+          if ! grep -qx 'Vegvisir-win-x64.exe' <<<"$assets"; then
+            echo "Skip neutro: asset Vegvisir-win-x64.exe nao esta na release $TAG; smoke proprio nao dispara." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! grep -qx 'ValheimLaunchIntent-dll.zip' <<<"$assets"; then
+            echo "Skip neutro: asset ValheimLaunchIntent-dll.zip nao esta na release $TAG; smoke proprio nao dispara." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh workflow run smoke-test.yml --ref main -f tag="$TAG" -f plataforma=windows

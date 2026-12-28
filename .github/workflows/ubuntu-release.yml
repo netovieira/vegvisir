@@ -1,7 +1,8 @@
 # Release do Vegvísir — instalador Ubuntu em fluxo PRÓPRIO.
 # Um sistema não trava o outro: a bateria de testes do Ubuntu
 # barra só este instalador, e o próximo fluxo (macOS) é
-# disparado no fim dê certo ou errado aqui. Cada fluxo também pode
+# independente das outras plataformas. No fim, com asset
+# publicado, dispara o smoke da propria plataforma. Tambem pode
 # ser disparado sozinho, com a tag que quiser: as versões podem
 # diferir por sistema.
 name: Release Vegvísir Ubuntu
@@ -92,14 +93,13 @@ jobs:
             dist-release/**/Vegvisir-update-*.zip
 
   proximo:
-    name: Disparar o fluxo macOS (dê certo ou errado aqui)
+    name: Disparar smoke ubuntu so com asset publicado
     needs: [testes-ubuntu, companion, build-ubuntu, publish]
-    if: always()
     runs-on: ubuntu-latest
     permissions:
       actions: write
     steps:
-      - name: Disparar macos-release.yml
+      - name: Disparar smoke-test.yml (ubuntu)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -107,6 +107,14 @@ jobs:
           TAG: ${{ inputs.tag }}
           CODE_REF: ${{ inputs.code_ref || 'main' }}
         run: |
-          gh workflow run macos-release.yml --ref main \
-            -f tag="$TAG" -f code_ref="$CODE_REF" \
-            || echo "::warning::Não consegui disparar o fluxo macOS agora; ele pode ser disparado na mão."
+          set -euo pipefail
+          assets="$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[].name')"
+          if ! grep -qx 'Vegvisir-linux-amd64.deb' <<<"$assets"; then
+            echo "Skip neutro: asset Vegvisir-linux-amd64.deb nao esta na release $TAG; smoke proprio nao dispara." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! grep -qx 'Vegvisir-linux-x86_64.AppImage' <<<"$assets"; then
+            echo "Skip neutro: asset Vegvisir-linux-x86_64.AppImage nao esta na release $TAG; smoke proprio nao dispara." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh workflow run smoke-test.yml --ref main -f tag="$TAG" -f plataforma=ubuntu

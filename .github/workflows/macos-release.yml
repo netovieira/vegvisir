@@ -35,6 +35,7 @@ run-name: macOS ${{ inputs.tag }}
 
 permissions:
   contents: write
+  actions: write
 
 # Um build macOS por tag de cada vez; retry espera o anterior acabar
 # em vez de cancelar (cancelar na fila é justamente o problema).
@@ -43,11 +44,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  precondicao-macos:
+    name: Precondicao runner macOS
+    uses: ./.github/workflows/precondicao-macos.yml
+    secrets: inherit
+
   check:
     name: macOS já está na release?
+    needs: precondicao-macos
     runs-on: ubuntu-latest
     outputs:
       already: ${{ steps.check.outputs.already }}
+      pronto: ${{ steps.check.outputs.pronto }}
+      motivo: ${{ steps.check.outputs.motivo }}
     steps:
       - name: Conferir assets da release
         id: check
@@ -56,22 +65,42 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
+          MACOS_PRONTO: ${{ needs.precondicao-macos.outputs.pronto }}
+          MACOS_MOTIVO: ${{ needs.precondicao-macos.outputs.motivo }}
         run: |
           assets="$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[].name' 2>/dev/null || true)"
           echo "Assets atuais da $TAG:"
           echo "${assets:-<release ainda não existe>}"
           if grep -qx 'Vegvisir-mac.dmg' <<<"$assets" && grep -qx 'Vegvisir-mac.pkg' <<<"$assets"; then
             echo "already=true" >> "$GITHUB_OUTPUT"
-            echo "Instaladores macOS já estão na $TAG; nada a fazer." >> "$GITHUB_STEP_SUMMARY"
+            echo "pronto=false" >> "$GITHUB_OUTPUT"
+            echo "motivo=instaladores macOS ja estao na $TAG" >> "$GITHUB_OUTPUT"
+            echo "Skip neutro: instaladores macOS já estão na $TAG; nada a fazer." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$MACOS_PRONTO" != "true" ]; then
+            echo "already=false" >> "$GITHUB_OUTPUT"
+            echo "pronto=false" >> "$GITHUB_OUTPUT"
+            echo "motivo=$MACOS_MOTIVO" >> "$GITHUB_OUTPUT"
           else
             echo "already=false" >> "$GITHUB_OUTPUT"
+            echo "pronto=true" >> "$GITHUB_OUTPUT"
+            echo "motivo=" >> "$GITHUB_OUTPUT"
           fi
+
+  skip-sem-material:
+    name: Skip neutro sem material suficiente (macOS)
+    needs: check
+    if: needs.check.outputs.pronto != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Nomear skip
+        run: >-
+          echo "Skip neutro: ${{ needs.check.outputs.motivo }}. Release Mac nao rodou e nao falhou." >> "$GITHUB_STEP_SUMMARY"
 
   # Gate do Mac: a bateria macOS barra só o instalador Mac.
   testes-macos:
     name: Bateria de testes (macos-latest)
     needs: check
-    if: needs.check.outputs.already != 'true'
+    if: needs.check.outputs.pronto == 'true'
     uses: ./.github/workflows/testes-plataforma.yml
     with:
       os: macos-latest
@@ -81,7 +110,7 @@ jobs:
   companion:
     name: Companion DLL (cache único, sem rebuild)
     needs: check
-    if: needs.check.outputs.already != 'true'
+    if: needs.check.outputs.pronto == 'true'
     uses: ./.github/workflows/companion-dll.yml
     with:
       tag: ${{ inputs.tag }}
@@ -92,7 +121,7 @@ jobs:
   build-mac:
     name: Instalador (macos-latest)
     needs: [check, companion, testes-macos]
-    if: needs.check.outputs.already != 'true'
+    if: needs.check.outputs.pronto == 'true' && needs.testes-macos.outputs.pronto == 'true'
     runs-on: macos-latest
     steps:
       - name: Checkout do código (repo privado)
@@ -263,3 +292,26 @@ jobs:
             dist-release/**/*.dmg
             dist-release/**/*.pkg
             dist-release/**/Vegvisir-update-*.zip
+
+  proximo-smoke:
+    name: Disparar smoke macos so com asset Mac publicado
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Conferir asset Mac e disparar smoke
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          assets="$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[].name')"
+          if ! grep -qx 'Vegvisir-mac.pkg' <<<"$assets"; then
+            echo "Skip neutro: Vegvisir-mac.pkg nao esta na release $TAG; smoke Mac nao dispara." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh workflow run smoke-test.yml --ref main -f tag="$TAG" -f plataforma=macos
