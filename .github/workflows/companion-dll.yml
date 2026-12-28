@@ -1,0 +1,106 @@
+# Companion DLL (net472) — gerada UMA vez e reutilizada.
+# Os três fluxos de release (Windows, Ubuntu, macOS) chamam este
+# arquivo. A DLL pronta fica em cache (actions/cache) com chave =
+# tag + hash do código do companion: o primeiro fluxo da sequência
+# builda e grava o cache, os seguintes só restauram — sem gerar a
+# mesma DLL três vezes. Se um fluxo rodar sozinho com o cache frio
+# (tag nova, código mudou ou cache expirou), ele builda aqui mesmo:
+# nenhum sistema depende do outro nem fica travado esperando.
+name: Companion DLL (cache único)
+
+"on":
+  workflow_call:
+    inputs:
+      tag:
+        description: "Tag da release (versão embutida na DLL)"
+        required: true
+        type: string
+      code_ref:
+        description: "Branch/tag do código no repo privado"
+        required: false
+        type: string
+        default: "main"
+      artifact_name:
+        description: "Nome do artefato com a DLL"
+        required: false
+        type: string
+        default: "companion-dll"
+
+jobs:
+  companion:
+    name: Companion DLL (net472, cache por tag+código)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout do código (repo privado)
+        uses: actions/checkout@v4
+        with:
+          repository: netovieira/vm-mod-server-updater
+          ref: ${{ inputs.code_ref || 'main' }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+
+      # Cache da DLL pronta. Chave exata (sem restore-keys): tag ou
+      # código diferentes NUNCA reaproveitam DLL de outra versão.
+      - name: Cache da DLL pronta (tag + código do companion)
+        id: dll-cache
+        uses: actions/cache@v4
+        with:
+          path: companion-cache
+          key: companion-dll-${{ inputs.tag }}-${{ hashFiles('companion-mod/**/*.cs', 'companion-mod/**/*.csproj', 'companion-mod/**/*.json', 'companion-mod/**/*.config') }}
+
+      - name: DLL veio do cache (não buildar de novo)
+        if: steps.dll-cache.outputs.cache-hit == 'true'
+        shell: bash
+        run: |
+          echo "DLL restaurada do cache para ${{ inputs.tag }}; build pulado."
+          ls -la companion-cache/
+
+      # Daqui para baixo só roda com o cache frio: é o único build
+      # da DLL para esta tag+código; os outros sistemas reusam.
+      - name: Cache de pacotes NuGet
+        if: steps.dll-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ hashFiles('companion-mod/**/*.csproj') }}
+          restore-keys: nuget-
+
+      - name: Setup .NET SDK
+        if: steps.dll-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build ValheimLaunchIntent (Release)
+        if: steps.dll-cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          # Versao da release embutida na DLL: e ela que a
+          # autoatualizacao silenciosa no servidor dedicado compara
+          # com a ultima release p/ saber se baixa a nova.
+          TAG="$INPUT_TAG"
+          VERSION="${TAG#v}"
+          if [ -z "$VERSION" ]; then VERSION="0.0.0-dev"; fi
+          echo "Companion DLL versao: $VERSION"
+          dotnet build companion-mod/ValheimLaunchIntent/ValheimLaunchIntent.csproj -c Release -p:VegvisirVersion="$VERSION"
+          DLL=companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll
+          test -f "$DLL" || { echo "DLL não encontrada em $DLL"; find companion-mod -name '*.dll'; exit 1; }
+          mkdir -p companion-cache
+          cp "$DLL" companion-cache/ValheimLaunchIntent.dll
+          ls -la companion-cache/
+
+      - name: Zip da DLL
+        if: steps.dll-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path companion-cache/ValheimLaunchIntent.dll `
+            -DestinationPath companion-cache/ValheimLaunchIntent-dll.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          if-no-files-found: error
+          path: |
+            companion-cache/ValheimLaunchIntent.dll
+            companion-cache/ValheimLaunchIntent-dll.zip

@@ -38,49 +38,12 @@ jobs:
     secrets: inherit
 
   companion:
-    name: Companion DLL (Windows, net472)
-    runs-on: windows-latest
-    steps:
-      - name: Checkout do código (repo privado)
-        uses: actions/checkout@v4
-        with:
-          repository: netovieira/vm-mod-server-updater
-          ref: ${{ inputs.code_ref || 'main' }}
-          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
-      - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "8.0.x"
-      - name: Build ValheimLaunchIntent (Release)
-        shell: bash
-        env:
-          INPUT_TAG: ${{ inputs.tag }}
-        run: |
-          # Versao da release embutida na DLL: e ela que a
-          # autoatualizacao silenciosa no servidor dedicado compara
-          # com a ultima release p/ saber se baixa a nova.
-          TAG="$INPUT_TAG"
-          if [ -z "$TAG" ] && [ "${{ github.ref_type }}" = "tag" ]; then TAG="${{ github.ref_name }}"; fi
-          VERSION="${TAG#v}"
-          if [ -z "$VERSION" ]; then VERSION="0.0.0-dev"; fi
-          echo "Companion DLL versao: $VERSION"
-          dotnet build companion-mod/ValheimLaunchIntent/ValheimLaunchIntent.csproj -c Release -p:VegvisirVersion="$VERSION"
-          DLL=companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll
-          test -f "$DLL" || { echo "DLL não encontrada em $DLL"; find companion-mod -name '*.dll'; exit 1; }
-          ls -la "$DLL"
-      - name: Zip da DLL
-        shell: pwsh
-        run: |
-          Compress-Archive -Path companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll `
-            -DestinationPath ValheimLaunchIntent-dll.zip -Force
-      - uses: actions/upload-artifact@v4
-        with:
-          name: companion-dll
-          if-no-files-found: error
-          path: |
-            companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll
-            ValheimLaunchIntent-dll.zip
-
+    name: Companion DLL (cache único, sem rebuild)
+    uses: ./.github/workflows/companion-dll.yml
+    with:
+      tag: ${{ inputs.tag }}
+      code_ref: ${{ inputs.code_ref || 'main' }}
+    secrets: inherit
 
   build-windows:
     name: Instalador (windows-latest)

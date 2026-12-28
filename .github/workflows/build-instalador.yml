@@ -70,7 +70,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p companion-mod/ValheimLaunchIntent/bin/Release/net472
-          cp companion-artifact/companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll \
+          cp companion-artifact/ValheimLaunchIntent.dll \
              companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll
           ls -la companion-mod/ValheimLaunchIntent/bin/Release/net472/
       - name: Setup Node
