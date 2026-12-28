@@ -24,6 +24,13 @@ run-name: Smoke test ${{ inputs.tag || 'latest' }}
   # Ao copiar/alterar este workflow no caminho real, ele se valida sozinho
   # contra a release mais recente.
   push:
+    # Só main: push de tag disparava o smoke no mesmo instante da
+    # release, antes dos assets existirem (v4.0.2: Windows/Ubuntu
+    # testaram a v4.0.1 e o Mac procurou .pkg que ainda nao tinha
+    # sido publicado). Smoke testa release publicada: manual,
+    # semanal ou mudanca neste arquivo na main.
+    branches:
+      - main
     paths:
       - ".github/workflows/smoke-test.yml"
   # Vigia semanal: pega instalador que quebrou sem ninguém perceber.
@@ -38,8 +45,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Tag resolvida UMA vez para os tres sistemas: cada job resolvendo
+  # "latest" por conta propria testou versoes diferentes no mesmo run
+  # (v4.0.2: Windows/Ubuntu na v4.0.1, Mac ja na v4.0.2 sem .pkg).
+  resolver-tag:
+    name: Resolver tag da release
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolver.outputs.tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG_INPUT: ${{ inputs.tag }}
+    steps:
+      - name: Resolver tag (input ou release mais recente)
+        id: resolver
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$TAG_INPUT"
+          if [ -z "$tag" ]; then
+            tag="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)"
+          fi
+          echo "Smoke testando a release: $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   smoke:
     name: Instalar e abrir (${{ matrix.os }})
+    needs: resolver-tag
     strategy:
       fail-fast: false
       matrix:
@@ -55,26 +88,23 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TAG: ${{ inputs.tag }}
+      TAG: ${{ needs.resolver-tag.outputs.tag }}
     steps:
       - name: Baixar instalador da release
         shell: bash
         run: |
           mkdir -p assets smoke
-          # Resolve a tag de verdade: sem isso, um smoke disparado no meio
-          # de uma release testa a release anterior chamando de "latest"
-          # (foi o que aconteceu em 2026-12-18: subject v2.2.2, binario
-          # v2.2.1) e pode pegar asset ainda subindo (macOS vai separado).
-          if [ -z "$TAG" ]; then
-            TAG="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)"
-          fi
+          # Tag ja resolvida uma vez no job resolver-tag (a mesma nos
+          # tres sistemas). Asset pode ainda estar subindo (macOS vai
+          # separado e o pool de runners cancela job na fila): espera
+          # ate 10 min antes de declarar que nao apareceu.
           echo "Smoke testando a release: $TAG"
           baixar() {
-            for tentativa in $(seq 1 15); do
+            for tentativa in $(seq 1 30); do
               if gh release download "$TAG" --pattern "$1" --dir assets --clobber; then
                 return 0
               fi
-              echo "Asset $1 ainda nao esta na release $TAG (tentativa $tentativa/15); aguardando..."
+              echo "Asset $1 ainda nao esta na release $TAG (tentativa $tentativa/30); aguardando..."
               sleep 20
             done
             echo "Asset $1 nao apareceu na release $TAG"
@@ -178,11 +208,11 @@ jobs:
               -RedirectStandardError "smoke/windows-app-$attempt.err.log"
             if (-not $app.WaitForExit(90000)) {
               Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
-              Write-Host "Tentativa $attempt: nao capturou a janela e encerrou em 90s"
+              Write-Host "Tentativa ${attempt}: nao capturou a janela e encerrou em 90s"
             } elseif ($app.ExitCode -ne 0) {
-              Write-Host "Tentativa $attempt: Vegvisir saiu com codigo $($app.ExitCode)"
+              Write-Host "Tentativa ${attempt}: Vegvisir saiu com codigo $($app.ExitCode)"
             } elseif (-not (Test-Path $env:VMMS_SCREENSHOT)) {
-              Write-Host "Tentativa $attempt: saiu 0 mas sem screenshot"
+              Write-Host "Tentativa ${attempt}: saiu 0 mas sem screenshot"
             } else {
               $ok = $true; break
             }
