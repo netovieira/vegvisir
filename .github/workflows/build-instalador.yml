@@ -1,0 +1,252 @@
+# Build do instalador de UMA plataforma (Windows ou Ubuntu).
+# Extraído do release.yml sem mudar nenhum step: o release.yml chama
+# este arquivo uma vez por plataforma, cada chamada atrás da bateria
+# de testes daquela plataforma, para uma não barrar a outra.
+name: Build instalador (plataforma)
+
+"on":
+  workflow_call:
+    inputs:
+      os:
+        required: true
+        type: string
+      builder_flag:
+        required: true
+        type: string
+      artifacts:
+        required: true
+        type: string
+      tag:
+        required: false
+        type: string
+        default: ""
+      code_ref:
+        required: false
+        type: string
+        default: "main"
+
+jobs:
+  build:
+    name: Instalador (${{ inputs.os }})
+    runs-on: ${{ inputs.os }}
+    env:
+      # Assinatura Windows (opcional, mas recomendada p/ reduzir falsos
+      # positivos do SmartScreen/Defender). Configure os secrets no
+      # repo público (Settings > Secrets and variables > Actions):
+      #   WINDOWS_CERT_PFX_BASE64 = certificado .pfx em base64
+      #   WINDOWS_CERT_PASSWORD   = senha do .pfx
+      # Sem eles o build continua e gera instalador NÃO assinado.
+      # IMPORTANTE: certificado autoassinado NÃO reduz SmartScreen.
+      # Use certificado de CA confiável (OV/EV) ou Microsoft Trusted
+      # Signing (Azure). Veja docs/assinatura-windows.md.
+      WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+      WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+      # Azure Trusted Signing (alternativa moderna à PFX; dá reputação
+      # SmartScreen). Se usar, configure também estes secrets e deixe
+      # a PFX vazia:
+      #   AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET
+      #   AZURE_CODESIGN_ENDPOINT (ex.: https://eus.codesigning.azure.net/)
+      #   AZURE_CODESIGN_ACCOUNT  (nome da conta de Trusted Signing)
+      #   AZURE_CODESIGN_CERT_PROFILE (perfil de certificado)
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_CODESIGN_ENDPOINT: ${{ secrets.AZURE_CODESIGN_ENDPOINT }}
+      AZURE_CODESIGN_ACCOUNT: ${{ secrets.AZURE_CODESIGN_ACCOUNT }}
+      AZURE_CODESIGN_CERT_PROFILE: ${{ secrets.AZURE_CODESIGN_CERT_PROFILE }}
+    steps:
+      - name: Checkout do código (repo privado)
+        uses: actions/checkout@v4
+        with:
+          repository: netovieira/vm-mod-server-updater
+          ref: ${{ inputs.code_ref || 'main' }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      - name: Baixar companion DLL
+        uses: actions/download-artifact@v4
+        with:
+          name: companion-dll
+          path: companion-artifact
+      - name: Colocar a DLL onde o electron-builder espera
+        shell: bash
+        run: |
+          mkdir -p companion-mod/ValheimLaunchIntent/bin/Release/net472
+          cp companion-artifact/companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll \
+             companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll
+          ls -la companion-mod/ValheimLaunchIntent/bin/Release/net472/
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: electron/package-lock.json
+      - name: Versão e config de empacotamento
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="$INPUT_TAG"
+          if [ -z "$TAG" ] && [ "${{ github.ref_type }}" = "tag" ]; then TAG="${{ github.ref_name }}"; fi
+          cd electron
+          if [ -n "$TAG" ]; then
+            npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+          fi
+          # A main do repo privado ainda não traz electron-builder nem a
+          # config "build"; injeta aqui para o instalador sair com os
+          # nomes que o README público anuncia.
+          node -e '
+            const fs = require("fs");
+            const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            p.author = { name: "Anthero Vieira Neto", email: "antherovn@gmail.com" };
+            p.homepage = "https://netovieira.github.io/vegvisir/";
+            p.description = "Vegvisir - Valheim Mod Sync, Updater and Launcher";
+            p.license = "MIT";
+            p.name = "vegvisir";
+            p.build = Object.assign({}, p.build, {
+              appId: "io.github.netovieira.vegvisir",
+              // Sem disableAsarIntegrity: a propriedade nao existe no
+              // electron-builder 25 (schema rejeita e o build quebra) e
+              // nao e necessaria p/ troca leve do app.asar, pois o fuse
+              // EnableEmbeddedAsarIntegrityValidation nunca e ligado.
+              productName: "Vegvisir",
+              artifactName: "Vegvisir-${version}-${os}-${arch}.${ext}",
+              directories: { output: "release" },
+              files: ["dist/**", "electron/**", "index.html", "package.json"],
+              extraResources: [
+                { from: "../src", to: "backend/src", filter: ["**/*", "!**/__pycache__/**", "!**/*.pyc"] },
+                { from: "../companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll", to: "companion/ValheimLaunchIntent.dll" },
+                { from: "../scripts", to: "scripts", filter: ["steam-intercept.sh", "steam-intercept.bat"] }
+              ],
+              win: {
+                target: ["nsis"],
+                icon: "build/icon.png",
+                // Nome do publicador exibido no UAC/SmartScreen quando assinado.
+                publisherName: ["Anthero Vieira Neto"],
+                // Assinatura: o electron-builder usa signtool.exe (Windows SDK)
+                // automaticamente quando CSC_LINK/CSC_KEY_PASSWORD estão no ambiente.
+                // Para Azure Trusted Signing, a assinatura é feita num passo
+                // dedicado abaixo (azure/trusted-signing-action) após o build.
+                signAndEditExecutable: true
+              },
+              linux: { target: ["deb", "AppImage"], category: "Game", executableName: "vegvisir", maintainer: "Anthero Vieira Neto <antherovn@gmail.com>", vendor: "Anthero Vieira Neto", synopsis: "Vegvisir - Valheim mod sync, updater and launcher", description: "Vegvisir detects Valheim installs (client and dedicated server), installs BepInEx and the companion, and syncs mods with the server before launching the game.", icon: "build/icon.png", desktop: { Name: "Instalar Vegvisir", GenericName: "Valheim Mod Sync", Comment: "Instala e atualiza o Vegvisir no Valheim e no servidor dedicado", Categories: "Game;", Icon: "vegvisir", Type: "Application", Terminal: "false", NoDisplay: "false", Hidden: "false", StartupWMClass: "vegvisir" } },
+              deb: { depends: ["python3"], packageName: "vegvisir", afterInstall: "build/after-install.sh", fpm: ["--deb-compression", "gz", "--license", "MIT", "--vendor", "Anthero Vieira Neto", "--url", "https://netovieira.github.io/vegvisir/"] },
+              mac: { target: ["dmg", "pkg"], category: "public.app-category.games", icon: "build/icon.png" }
+            });
+            // Icone gerado de build/make-icon.py; builder gera ico/icns do PNG.
+            delete p.build.disableAsarIntegrity;
+            if (p.build.nsis) { delete p.build.nsis.installerIcon; delete p.build.nsis.uninstallerIcon; }
+            fs.writeFileSync("package.json", JSON.stringify(p, null, 2));
+          '
+          mkdir -p build
+          python3 build/make-icon.py || python build/make-icon.py
+          # after-install.sh é fonte única no repo privado (electron/build/).
+          # NÃO gerar/sobrescrever aqui: uma cópia neste workflow já ficou
+          # antiga (só sandbox) e apagou a limpeza do override oculto do
+          # menu, quebrando a restauração do item ao reinstalar o .deb.
+          test -f build/after-install.sh || { echo "electron/build/after-install.sh ausente no repo privado"; exit 1; }
+          chmod +x build/after-install.sh
+      - name: Preparar certificado de assinatura Windows (PFX)
+        if: runner.os == 'Windows' && env.WINDOWS_CERT_PFX_BASE64 != ''
+        shell: pwsh
+        env:
+          PFX_BASE64: ${{ env.WINDOWS_CERT_PFX_BASE64 }}
+        run: |
+          $pfxPath = Join-Path $env:RUNNER_TEMP "vegvisir-codesign.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:PFX_BASE64))
+          # CSC_LINK/CSC_KEY_PASSWORD são lidos pelo electron-builder,
+          # que invoca o signtool.exe (Windows SDK) para assinar o .exe.
+          "CSC_LINK=$pfxPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CSC_KEY_PASSWORD=${{ env.WINDOWS_CERT_PASSWORD }}" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "WIN_CSC_LINK=$pfxPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "WIN_CSC_KEY_PASSWORD=${{ env.WINDOWS_CERT_PASSWORD }}" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Certificado PFX preparado (será usado pelo electron-builder/signtool)."
+      - name: Instalar dependências
+        shell: bash
+        working-directory: electron
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund electron-builder@25
+      - name: Build do renderer + electron-builder
+        shell: bash
+        working-directory: electron
+        env:
+          # Desabilita descoberta automática de certificado SOMENTE quando
+          # não há PFX nem Azure configurados. Com certificado presente,
+          # o electron-builder assina via signtool.exe (Windows SDK).
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ (runner.os == 'Windows' && (env.WINDOWS_CERT_PFX_BASE64 != '' || env.AZURE_CODESIGN_ACCOUNT != '')) && 'true' || 'false' }}
+        run: |
+          npm run build
+          npx electron-builder ${{ inputs.builder_flag }} --publish never
+          # Copias com nome FIXO (sem versao): permitem link direto estavel
+          # releases/latest/download/Vegvisir-win-x64.exe etc. no README,
+          # sem quebrar a cada nova versao.
+          for f in release/Vegvisir-*-win-x64.exe; do [ -f "$f" ] && cp "$f" release/Vegvisir-win-x64.exe; done
+          for f in release/Vegvisir-*-linux-amd64.deb; do [ -f "$f" ] && cp "$f" release/Vegvisir-linux-amd64.deb; done
+          for f in release/Vegvisir-*-linux-x86_64.AppImage; do [ -f "$f" ] && cp "$f" release/Vegvisir-linux-x86_64.AppImage; done
+          for f in release/Vegvisir-*-mac-*.dmg; do [ -f "$f" ] && cp "$f" release/Vegvisir-mac.dmg; done
+          for f in release/Vegvisir-*-mac-*.pkg; do [ -f "$f" ] && cp "$f" release/Vegvisir-mac.pkg; done
+          ls -la release/
+      - name: Pacote leve de autoatualização (update.zip)
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          # app.asar + backend + DLL companion + scripts do unpacked,
+          # poucos MB: o launcher baixa isto em vez do instalador
+          # inteiro quando a geracao do Electron e a mesma. O nome
+          # carrega sistema/arch/geracao p/ o launcher so aceitar o
+          # pacote que cabe no runtime instalado.
+          TAG="$INPUT_TAG"
+          if [ -z "$TAG" ] && [ "${{ github.ref_type }}" = "tag" ]; then TAG="${{ github.ref_name }}"; fi
+          VERSION="${TAG#v}"
+          ELECTRON_VERSION="$(node -p "require('./electron/node_modules/electron/package.json').version")"
+          ELECTRON_MAJOR="${ELECTRON_VERSION%%.*}"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            PLATFORM=win; RESOURCES="electron/release/win-unpacked/resources"
+          else
+            PLATFORM=linux; RESOURCES="electron/release/linux-unpacked/resources"
+          fi
+          OUT="electron/release/Vegvisir-update-${PLATFORM}-x64-electron${ELECTRON_MAJOR}.zip"
+          PY="$(command -v python3 || command -v python)"
+          "$PY" scripts/make-update-zip.py --resources "$RESOURCES" \
+            --out "$OUT" --version "$VERSION" --platform "$PLATFORM" \
+            --arch x64 --electron "$ELECTRON_VERSION"
+          ls -la electron/release/Vegvisir-update-*.zip
+      - name: Assinar instalador Windows com Azure Trusted Signing
+        if: runner.os == 'Windows' && env.AZURE_CODESIGN_ACCOUNT != '' && env.AZURE_TENANT_ID != ''
+        uses: azure/trusted-signing-action@v0.5.1
+        with:
+          azure-tenant-id: ${{ env.AZURE_TENANT_ID }}
+          azure-client-id: ${{ env.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ env.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ env.AZURE_CODESIGN_ENDPOINT }}
+          trusted-signing-account-name: ${{ env.AZURE_CODESIGN_ACCOUNT }}
+          certificate-profile-name: ${{ env.AZURE_CODESIGN_CERT_PROFILE }}
+          files-folder: ${{ github.workspace }}\electron\release
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Verificar assinatura Authenticode (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Path "electron/release" -Filter "*.exe" -ErrorAction SilentlyContinue
+          if (-not $files) { Write-Host "Nenhum .exe para verificar."; exit 0 }
+          $signed = $false
+          foreach ($f in $files) {
+            $sig = Get-AuthenticodeSignature $f.FullName
+            Write-Host "== $($f.Name) =="
+            Write-Host "  Status : $($sig.Status)"
+            Write-Host "  Subject: $($sig.SignerCertificate.Subject)"
+            Write-Host "  Issuer : $($sig.SignerCertificate.Issuer)"
+            if ($sig.Status -eq 'Valid') { $signed = $true }
+          }
+          if (-not $signed) {
+            Write-Warning "Instalador Windows NÃO está assinado com certificado confiável. Configure WINDOWS_CERT_PFX_BASE64/WINDOWS_CERT_PASSWORD ou Azure Trusted Signing para reduzir falsos positivos do SmartScreen/Defender. Veja docs/assinatura-windows.md."
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ inputs.os }}
+          if-no-files-found: error
+          path: ${{ inputs.artifacts }}
+

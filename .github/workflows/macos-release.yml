@@ -67,6 +67,17 @@ jobs:
             echo "already=false" >> "$GITHUB_OUTPUT"
           fi
 
+  # Gate do Mac: a bateria macOS barra só o instalador Mac.
+  testes-macos:
+    name: Bateria de testes (macos-latest)
+    needs: check
+    if: needs.check.outputs.already != 'true'
+    uses: ./.github/workflows/testes-plataforma.yml
+    with:
+      os: macos-latest
+      code_ref: ${{ inputs.code_ref || 'main' }}
+    secrets: inherit
+
   companion:
     name: Companion DLL (Windows, net472)
     needs: check
@@ -105,7 +116,7 @@ jobs:
 
   build-mac:
     name: Instalador (macos-latest)
-    needs: [check, companion]
+    needs: [check, companion, testes-macos]
     if: needs.check.outputs.already != 'true'
     runs-on: macos-latest
     steps:

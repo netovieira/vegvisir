@@ -1,0 +1,148 @@
+# Release do Vegvísir — instalador Windows em fluxo PRÓPRIO.
+# Um sistema não trava o outro: a bateria de testes do Windows
+# barra só este instalador, e o próximo fluxo (Ubuntu) é
+# disparado no fim dê certo ou errado aqui. Cada fluxo também pode
+# ser disparado sozinho, com a tag que quiser: as versões podem
+# diferir por sistema.
+name: Release Vegvísir Windows
+run-name: Windows ${{ inputs.tag }}
+
+"on":
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da release que recebe o instalador Windows (ex.: v1.0.0)"
+        required: true
+        type: string
+      code_ref:
+        description: "Branch/tag do código no repo privado"
+        required: false
+        type: string
+        default: "main"
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: windows-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  testes-windows:
+    name: Bateria de testes (windows-latest)
+    uses: ./.github/workflows/testes-plataforma.yml
+    with:
+      os: windows-latest
+      code_ref: ${{ inputs.code_ref || 'main' }}
+    secrets: inherit
+
+  companion:
+    name: Companion DLL (Windows, net472)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout do código (repo privado)
+        uses: actions/checkout@v4
+        with:
+          repository: netovieira/vm-mod-server-updater
+          ref: ${{ inputs.code_ref || 'main' }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build ValheimLaunchIntent (Release)
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          # Versao da release embutida na DLL: e ela que a
+          # autoatualizacao silenciosa no servidor dedicado compara
+          # com a ultima release p/ saber se baixa a nova.
+          TAG="$INPUT_TAG"
+          if [ -z "$TAG" ] && [ "${{ github.ref_type }}" = "tag" ]; then TAG="${{ github.ref_name }}"; fi
+          VERSION="${TAG#v}"
+          if [ -z "$VERSION" ]; then VERSION="0.0.0-dev"; fi
+          echo "Companion DLL versao: $VERSION"
+          dotnet build companion-mod/ValheimLaunchIntent/ValheimLaunchIntent.csproj -c Release -p:VegvisirVersion="$VERSION"
+          DLL=companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll
+          test -f "$DLL" || { echo "DLL não encontrada em $DLL"; find companion-mod -name '*.dll'; exit 1; }
+          ls -la "$DLL"
+      - name: Zip da DLL
+        shell: pwsh
+        run: |
+          Compress-Archive -Path companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll `
+            -DestinationPath ValheimLaunchIntent-dll.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: companion-dll
+          if-no-files-found: error
+          path: |
+            companion-mod/ValheimLaunchIntent/bin/Release/net472/ValheimLaunchIntent.dll
+            ValheimLaunchIntent-dll.zip
+
+
+  build-windows:
+    name: Instalador (windows-latest)
+    needs: [companion, testes-windows]
+    uses: ./.github/workflows/build-instalador.yml
+    with:
+      os: windows-latest
+      builder_flag: --win
+      artifacts: |
+        electron/release/*.exe
+        electron/release/Vegvisir-update-*.zip
+      tag: ${{ inputs.tag }}
+      code_ref: ${{ inputs.code_ref || 'main' }}
+    secrets: inherit
+
+  publish:
+    name: Anexar Windows na release
+    needs: [companion, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Baixar instalador e companion
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-release
+          merge-multiple: true
+      - name: Listar o que vai para a release
+        shell: bash
+        run: find dist-release -type f | sort
+      - name: Anexar na release da tag (cria se ainda não existir)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: Vegvísir ${{ inputs.tag }}
+          generate_release_notes: false
+          append_body: true
+          body: |
+            Instalador Windows (`.exe`) e companion BepInEx anexados pelo fluxo do Windows. Os demais sistemas saem nos fluxos deles e podem aparecer nesta release depois, ou numa versão própria.
+          fail_on_unmatched_files: false
+          files: |
+            dist-release/**/*.exe
+            dist-release/**/Vegvisir-update-*.zip
+            dist-release/**/ValheimLaunchIntent-dll.zip
+
+  proximo:
+    name: Disparar o fluxo Ubuntu (dê certo ou errado aqui)
+    needs: [testes-windows, companion, build-windows, publish]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Disparar ubuntu-release.yml
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          CODE_REF: ${{ inputs.code_ref || 'main' }}
+        run: |
+          gh workflow run ubuntu-release.yml --ref main \
+            -f tag="$TAG" -f code_ref="$CODE_REF" \
+            || echo "::warning::Não consegui disparar o fluxo Ubuntu agora; ele pode ser disparado na mão."
