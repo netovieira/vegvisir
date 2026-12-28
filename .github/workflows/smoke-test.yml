@@ -53,6 +53,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.resolver.outputs.tag }}
+      matrix: ${{ steps.resolver.outputs.matrix }}
+      faltando: ${{ steps.resolver.outputs.faltando }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -69,20 +71,70 @@ jobs:
           fi
           echo "Smoke testando a release: $tag"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # Assets por plataforma conferidos aqui, no Ubuntu. Release
+          # recem-publicada pode ainda estar recebendo asset (Mac vai
+          # separado): espera ate 10 min. Release com mais de 1h sem
+          # asset nao e upload em andamento, e asset faltando de
+          # verdade: nao espera, nomeia e o job assets-faltando falha.
+          publicado="$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq .published_at)"
+          idade=$(( $(date -u +%s) - $(date -u -d "$publicado" +%s) ))
+          presentes=""
+          faltando=""
+          for par in "windows-latest Vegvisir-win-x64.exe" \
+                     "ubuntu-latest Vegvisir-linux-amd64.deb" \
+                     "macos-latest Vegvisir-mac.pkg"; do
+            set -- $par
+            os="$1"; asset="$2"
+            ok=""
+            tentativas=1
+            if [ "$idade" -lt 3600 ]; then tentativas=30; fi
+            for tentativa in $(seq 1 "$tentativas"); do
+              if gh api "repos/$GH_REPO/releases/tags/$tag" \
+                   --jq '.assets[].name' | grep -qx "$asset"; then
+                ok=1; break
+              fi
+              if [ "$tentativa" -lt "$tentativas" ]; then
+                echo "Asset $asset ainda nao esta na release $tag (tentativa $tentativa/$tentativas); aguardando..."
+                sleep 20
+              fi
+            done
+            if [ -n "$ok" ]; then
+              presentes="$presentes {\"os\":\"$os\",\"asset\":\"$asset\"},"
+            else
+              faltando="$faltando $asset"
+              echo "Asset $asset NAO esta na release $tag"
+            fi
+          done
+          if [ -z "$presentes" ]; then
+            echo "Nenhum instalador na release $tag; nada para smoke-testar"
+            exit 1
+          fi
+          echo "matrix={\"include\":[${presentes%,}]}" >> "$GITHUB_OUTPUT"
+          echo "faltando=${faltando# }" >> "$GITHUB_OUTPUT"
+
+  # Asset faltando e sinal real (release incompleta), mas quem falha
+  # e este job Ubuntu nomeando o asset; os sistemas com instalador
+  # smoke-testam normalmente e nenhum runner Mac fica esperando.
+  assets-faltando:
+    name: Assets faltando na release
+    needs: resolver-tag
+    if: needs.resolver-tag.outputs.faltando != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Nomear asset faltando
+        run: |
+          echo "Release ${{ needs.resolver-tag.outputs.tag }} sem: ${{ needs.resolver-tag.outputs.faltando }}"
+          echo "O smoke dos sistemas com instalador rodou; o sistema sem asset nao foi testado."
+          exit 1
 
   smoke:
     name: Instalar e abrir (${{ matrix.os }})
     needs: resolver-tag
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            asset: Vegvisir-win-x64.exe
-          - os: ubuntu-latest
-            asset: Vegvisir-linux-amd64.deb
-          - os: macos-latest
-            asset: Vegvisir-mac.pkg
+      # So entra sistema com asset presente (resolver-tag conferiu);
+      # sistema sem asset falha nomeado no job assets-faltando.
+      matrix: ${{ fromJSON(needs.resolver-tag.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
@@ -94,25 +146,12 @@ jobs:
         shell: bash
         run: |
           mkdir -p assets smoke
-          # Tag ja resolvida uma vez no job resolver-tag (a mesma nos
-          # tres sistemas). Asset pode ainda estar subindo (macOS vai
-          # separado e o pool de runners cancela job na fila): espera
-          # ate 10 min antes de declarar que nao apareceu.
+          # Asset ja conferido presente pelo resolver-tag; aqui e so
+          # baixar, sem espera segurando runner (Mac principalmente).
           echo "Smoke testando a release: $TAG"
-          baixar() {
-            for tentativa in $(seq 1 30); do
-              if gh release download "$TAG" --pattern "$1" --dir assets --clobber; then
-                return 0
-              fi
-              echo "Asset $1 ainda nao esta na release $TAG (tentativa $tentativa/30); aguardando..."
-              sleep 20
-            done
-            echo "Asset $1 nao apareceu na release $TAG"
-            return 1
-          }
-          baixar '${{ matrix.asset }}'
+          gh release download "$TAG" --pattern '${{ matrix.asset }}' --dir assets --clobber
           if [ "${{ matrix.os }}" = "ubuntu-latest" ]; then
-            baixar 'Vegvisir-linux-x86_64.AppImage'
+            gh release download "$TAG" --pattern 'Vegvisir-linux-x86_64.AppImage' --dir assets --clobber
           fi
           ls -la assets
           test -s 'assets/${{ matrix.asset }}'

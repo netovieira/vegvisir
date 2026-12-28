@@ -3,40 +3,34 @@ name: testes
 on:
   workflow_dispatch:
   schedule:
-    - cron: "0 12 * * *"
+    # 09:37 UTC: fora do smoke semanal (seg 12:00 UTC) e do horario
+    # redondo em que todo mundo agenda; job Mac cancelado na fila
+    # (2026-12-28: scheduled 12:00, Mac 15 min na fila e cancelado
+    # sem rodar, Ubuntu/Windows verdes) e pool escasso, nao teste.
+    - cron: "37 9 * * *"
+
+# Dispatch a cada commit + schedule empilhavam job Mac competindo
+# pelo mesmo pool; um run de testes por vez, sem cancelar o que ja
+# esta rodando.
+concurrency:
+  group: testes
+  cancel-in-progress: false
 
 jobs:
-  testes:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - name: Checkout do repositorio privado
-        uses: actions/checkout@v4
-        with:
-          repository: netovieira/vm-mod-server-updater
-          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
-          path: privado
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "8.0.x"
-
-      - name: Instalar pytest
-        run: python -m pip install pytest
-
-      - name: Rodar bateria de testes do privado
-        working-directory: privado
-        env:
-          PYTHONPATH: src
-        run: python -m pytest -q tests
+  # Mesma bateria do gate de release, fonte unica em
+  # testes-plataforma.yml: aqui so chama uma vez por sistema.
+  testes-ubuntu:
+    uses: ./.github/workflows/testes-plataforma.yml
+    with:
+      os: ubuntu-latest
+    secrets: inherit
+  testes-windows:
+    uses: ./.github/workflows/testes-plataforma.yml
+    with:
+      os: windows-latest
+    secrets: inherit
+  testes-macos:
+    uses: ./.github/workflows/testes-plataforma.yml
+    with:
+      os: macos-latest
+    secrets: inherit
