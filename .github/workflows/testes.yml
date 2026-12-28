@@ -1,0 +1,42 @@
+name: testes
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 12 * * *"
+
+jobs:
+  testes:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout do repositorio privado
+        uses: actions/checkout@v4
+        with:
+          repository: netovieira/vm-mod-server-updater
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: privado
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Instalar pytest
+        run: python -m pip install pytest
+
+      - name: Rodar bateria de testes do privado
+        working-directory: privado
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q tests
