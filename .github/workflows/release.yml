@@ -28,16 +28,12 @@ permissions:
 
 jobs:
   dispara-companion:
-    name: Disparar companion DLL
-    runs-on: ubuntu-latest
-    steps:
-      - name: Disparar companion-dll.yml
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ inputs.tag || github.ref_name }}
-          CODE_REF: ${{ inputs.code_ref || 'main' }}
-        run: |
-          gh workflow run companion-dll.yml --ref main \
-            -f tag="$TAG" -f code_ref="$CODE_REF"
+    name: Disparar companion DLL (unico por versao)
+    uses: ./.github/workflows/disparar-unico.yml
+    with:
+      workflow: companion-dll.yml
+      titulo: Companion ${{ inputs.tag || github.ref_name }}
+      campos: |
+        tag=${{ inputs.tag || github.ref_name }}
+        code_ref=${{ inputs.code_ref || 'main' }}
+    secrets: inherit

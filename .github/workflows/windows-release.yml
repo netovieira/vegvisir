@@ -97,8 +97,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: write
+    outputs:
+      pronto: ${{ steps.asset.outputs.pronto }}
     steps:
-      - name: Disparar smoke-test.yml (windows)
+      - name: Conferir asset publicado (windows)
+        id: asset
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -109,11 +112,26 @@ jobs:
           set -euo pipefail
           assets="$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[].name')"
           if ! grep -qx 'Vegvisir-win-x64.exe' <<<"$assets"; then
+            echo "pronto=false" >> "$GITHUB_OUTPUT"
             echo "Skip neutro: asset Vegvisir-win-x64.exe nao esta na release $TAG; smoke proprio nao dispara." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           if ! grep -qx 'ValheimLaunchIntent-dll.zip' <<<"$assets"; then
+            echo "pronto=false" >> "$GITHUB_OUTPUT"
             echo "Skip neutro: asset ValheimLaunchIntent-dll.zip nao esta na release $TAG; smoke proprio nao dispara." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          gh workflow run smoke-test.yml --ref main -f tag="$TAG" -f plataforma=windows
+          echo "pronto=true" >> "$GITHUB_OUTPUT"
+
+  dispara-smoke:
+    name: Disparar smoke windows (unico por versao/plataforma)
+    needs: proximo
+    if: needs.proximo.outputs.pronto == 'true'
+    uses: ./.github/workflows/disparar-unico.yml
+    with:
+      workflow: smoke-test.yml
+      titulo: Smoke test ${{ inputs.tag }} windows
+      campos: |
+        tag=${{ inputs.tag }}
+        plataforma=windows
+    secrets: inherit

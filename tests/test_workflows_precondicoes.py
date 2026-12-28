@@ -16,10 +16,10 @@ def test_testes_mac_sem_runner_skip_neutro():
 
 def test_companion_dispara_instaladores_todos_independentes():
  rel=texto('release.yml'); comp=texto('companion-dll.yml')
- assert 'gh workflow run companion-dll.yml' in rel
+ assert 'disparar-unico.yml' in rel and 'workflow: companion-dll.yml' in rel
  assert 'workflow_dispatch:' in comp and 'dispara-instaladores:' in comp
  for w in ['windows-release.yml','ubuntu-release.yml','macos-release.yml']: assert w in comp
- assert 'falhas=' in comp  # dispara todos mesmo se um dispatch falhar
+ assert 'fail-fast: false' in comp  # um dispatch falhar nao para os outros
 
 def test_instalador_dispara_smoke_propria_plataforma():
  for nome,plat,asset in [('windows-release.yml','windows','Vegvisir-win-x64.exe'),
@@ -27,6 +27,7 @@ def test_instalador_dispara_smoke_propria_plataforma():
                          ('macos-release.yml','macos','Vegvisir-mac.pkg')]:
   s=texto(nome); assert 'if: always()' not in s
   assert s.index(asset) < s.index(f'plataforma={plat}')
+  assert 'disparar-unico.yml' in s and 'gh workflow run smoke' not in s
   assert 'Skip neutro' in s
  # nenhuma plataforma dispara instalador de outra
  assert 'ubuntu-release.yml' not in texto('windows-release.yml')
@@ -42,3 +43,28 @@ def test_release_mac_independente_e_gate_testes():
 def test_vigia_sem_material_nao_falha():
  s=texto('macos-watcher.yml')
  assert 'exit 1' not in s and 'precondicao-macos.yml' in s and 'Skip neutro' in s
+
+def test_companion_reutilizavel_nao_redispara_instaladores():
+ # causa v4.0.3: event_name do reutilizavel e o do chamador
+ comp=texto('companion-dll.yml')
+ assert "github.event_name == 'workflow_dispatch'" not in comp
+ assert comp.count('disparar_instaladores:') == 2
+ assert 'default: true' in comp and 'default: false' in comp
+ assert 'if: inputs.disparar_instaladores == true' in comp
+ assert 'run-name: Companion ${{ inputs.tag }}' in comp
+
+def test_disparo_unico_por_versao_plataforma_sem_cancelar_outra():
+ d=texto('disparar-unico.yml')
+ assert 'group: disparar-${{ inputs.workflow }}-${{ inputs.titulo }}' in d
+ assert 'cancel-in-progress: false' in d
+ for st in ['queued','in_progress','pending','waiting','requested']: assert st in d
+ assert 'displayTitle == \\"$TITULO\\"' in d and 'Skip neutro' in d
+ # dispatch de instalador/smoke/companion so pela fonte unica
+ for n in ['release.yml','companion-dll.yml','windows-release.yml','ubuntu-release.yml','macos-release.yml']:
+  assert 'gh workflow run' not in texto(n), n
+  assert 'disparar-unico.yml' in texto(n), n
+ # concorrencia do alvo escopada por tag: outra versao nao cancela
+ for n,g in [('windows-release.yml','windows-release-'),('ubuntu-release.yml','ubuntu-release-'),('macos-release.yml','macos-release-')]:
+  assert f'group: {g}${{{{ inputs.tag }}}}' in texto(n)
+ # vigia dedupe escopado a tag, nao qualquer run macOS
+ assert 'macOS $tag' in texto('macos-watcher.yml')

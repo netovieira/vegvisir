@@ -75,6 +75,7 @@ jobs:
             echo "already=true" >> "$GITHUB_OUTPUT"
             echo "pronto=false" >> "$GITHUB_OUTPUT"
             echo "motivo=instaladores macOS ja estao na $TAG" >> "$GITHUB_OUTPUT"
+            echo "pronto=false" >> "$GITHUB_OUTPUT"
             echo "Skip neutro: instaladores macOS já estão na $TAG; nada a fazer." >> "$GITHUB_STEP_SUMMARY"
           elif [ "$MACOS_PRONTO" != "true" ]; then
             echo "already=false" >> "$GITHUB_OUTPUT"
@@ -94,7 +95,8 @@ jobs:
     steps:
       - name: Nomear skip
         run: >-
-          echo "Skip neutro: ${{ needs.check.outputs.motivo }}. Release Mac nao rodou e nao falhou." >> "$GITHUB_STEP_SUMMARY"
+          echo "pronto=false" >> "$GITHUB_OUTPUT"
+            echo "Skip neutro: ${{ needs.check.outputs.motivo }}. Release Mac nao rodou e nao falhou." >> "$GITHUB_STEP_SUMMARY"
 
   # Gate do Mac: a bateria macOS barra só o instalador Mac.
   testes-macos:
@@ -300,8 +302,11 @@ jobs:
     permissions:
       contents: read
       actions: write
+    outputs:
+      pronto: ${{ steps.asset.outputs.pronto }}
     steps:
-      - name: Conferir asset Mac e disparar smoke
+      - name: Conferir asset Mac publicado
+        id: asset
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -311,7 +316,21 @@ jobs:
           set -euo pipefail
           assets="$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[].name')"
           if ! grep -qx 'Vegvisir-mac.pkg' <<<"$assets"; then
+            echo "pronto=false" >> "$GITHUB_OUTPUT"
             echo "Skip neutro: Vegvisir-mac.pkg nao esta na release $TAG; smoke Mac nao dispara." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          gh workflow run smoke-test.yml --ref main -f tag="$TAG" -f plataforma=macos
+          echo "pronto=true" >> "$GITHUB_OUTPUT"
+
+  dispara-smoke:
+    name: Disparar smoke macos (unico por versao/plataforma)
+    needs: proximo-smoke
+    if: needs.proximo-smoke.outputs.pronto == 'true'
+    uses: ./.github/workflows/disparar-unico.yml
+    with:
+      workflow: smoke-test.yml
+      titulo: Smoke test ${{ inputs.tag }} macos
+      campos: |
+        tag=${{ inputs.tag }}
+        plataforma=macos
+    secrets: inherit

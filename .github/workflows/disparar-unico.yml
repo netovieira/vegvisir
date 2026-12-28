@@ -1,0 +1,62 @@
+# Disparo unico por workflow+titulo (versao/plataforma): fonte unica
+# de dedupe. Se ja existe run ativo com o mesmo titulo, skip neutro
+# nomeado em vez de criar outro processo. Titulo diferente (outra
+# versao/plataforma) nao e bloqueado nem cancelado. A concorrencia
+# serializa disparadores do mesmo alvo para fechar a corrida entre
+# conferir e disparar; falha real de dispatch continua vermelha.
+name: Disparar workflow unico
+
+"on":
+  workflow_call:
+    inputs:
+      workflow:
+        description: "Arquivo do workflow alvo (ex.: windows-release.yml)"
+        required: true
+        type: string
+      titulo:
+        description: "Run-name exato do alvo (versao/plataforma)"
+        required: true
+        type: string
+      campos:
+        description: "Inputs do alvo, um chave=valor por linha"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  actions: write
+
+concurrency:
+  group: disparar-${{ inputs.workflow }}-${{ inputs.titulo }}
+  cancel-in-progress: false
+
+jobs:
+  disparar:
+    name: Disparar ${{ inputs.titulo }} (unico)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conferir run ativo e disparar se nao existir
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW: ${{ inputs.workflow }}
+          TITULO: ${{ inputs.titulo }}
+          CAMPOS: ${{ inputs.campos }}
+        run: |
+          set -euo pipefail
+          for status in queued in_progress pending waiting requested; do
+            count="$(gh run list --workflow "$WORKFLOW" --status "$status" \
+              --limit 50 --json displayTitle \
+              --jq "[.[] | select(.displayTitle == \"$TITULO\")] | length")"
+            if [ "$count" -gt 0 ]; then
+              echo "Skip neutro: ja existe processo ativo '$TITULO' ($status); nao disparo outro." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          args=()
+          while IFS= read -r linha; do
+            [ -n "$linha" ] && args+=(-f "$linha")
+          done <<< "$CAMPOS"
+          gh workflow run "$WORKFLOW" --ref main "${args[@]}"
+          echo "Disparado unico: $TITULO"

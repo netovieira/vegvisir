@@ -6,6 +6,7 @@
 # este arquivo como reutilizavel para restaurar a DLL do cache;
 # sozinho com cache frio, builda aqui mesmo.
 name: Companion DLL (cache único)
+run-name: Companion ${{ inputs.tag }}
 
 "on":
   workflow_dispatch:
@@ -19,6 +20,11 @@ name: Companion DLL (cache único)
         required: false
         type: string
         default: "main"
+      disparar_instaladores:
+        description: "Disparar instaladores ao fim (so disparo direto)"
+        required: false
+        type: boolean
+        default: true
   workflow_call:
     inputs:
       tag:
@@ -35,6 +41,11 @@ name: Companion DLL (cache único)
         required: false
         type: string
         default: "companion-dll"
+      disparar_instaladores:
+        description: "Reutilizavel nunca redispara instaladores"
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   companion:
@@ -115,33 +126,32 @@ jobs:
             companion-cache/ValheimLaunchIntent.dll
             companion-cache/ValheimLaunchIntent-dll.zip
 
+  # So no disparo direto: como reutilizavel, github.event_name e o
+  # do chamador (workflow_dispatch do instalador), e usar isso aqui
+  # redisparava os tres instaladores a cada instalador (recursao
+  # v4.0.3: 3 runs por plataforma). A flag separa os dois papeis.
   dispara-instaladores:
-    name: Disparar instaladores Windows, Ubuntu e macOS
+    name: Disparar instalador ${{ matrix.plataforma }} (unico)
     needs: companion
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-    steps:
-      - name: Disparar os tres workflows independentes
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ inputs.tag }}
-          CODE_REF: ${{ inputs.code_ref || 'main' }}
-        run: |
-          set -uo pipefail
-          falhas=""
-          for workflow in windows-release.yml ubuntu-release.yml macos-release.yml; do
-            if gh workflow run "$workflow" --ref main -f tag="$TAG" -f code_ref="$CODE_REF"; then
-              echo "Disparado: $workflow"
-            else
-              echo "::error::Falha real ao disparar $workflow"
-              falhas="$falhas $workflow"
-            fi
-          done
-          if [ -n "$falhas" ]; then
-            echo "Instaladores nao disparados:$falhas (os demais foram disparados e seguem independentes)"
-            exit 1
-          fi
+    if: inputs.disparar_instaladores == true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - plataforma: windows
+            workflow: windows-release.yml
+            titulo: Windows
+          - plataforma: ubuntu
+            workflow: ubuntu-release.yml
+            titulo: Ubuntu
+          - plataforma: macos
+            workflow: macos-release.yml
+            titulo: macOS
+    uses: ./.github/workflows/disparar-unico.yml
+    with:
+      workflow: ${{ matrix.workflow }}
+      titulo: ${{ matrix.titulo }} ${{ inputs.tag }}
+      campos: |
+        tag=${{ inputs.tag }}
+        code_ref=${{ inputs.code_ref || 'main' }}
+    secrets: inherit

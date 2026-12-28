@@ -98,8 +98,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: write
+    outputs:
+      pronto: ${{ steps.asset.outputs.pronto }}
     steps:
-      - name: Disparar smoke-test.yml (ubuntu)
+      - name: Conferir asset publicado (ubuntu)
+        id: asset
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -110,11 +113,26 @@ jobs:
           set -euo pipefail
           assets="$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[].name')"
           if ! grep -qx 'Vegvisir-linux-amd64.deb' <<<"$assets"; then
+            echo "pronto=false" >> "$GITHUB_OUTPUT"
             echo "Skip neutro: asset Vegvisir-linux-amd64.deb nao esta na release $TAG; smoke proprio nao dispara." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           if ! grep -qx 'Vegvisir-linux-x86_64.AppImage' <<<"$assets"; then
+            echo "pronto=false" >> "$GITHUB_OUTPUT"
             echo "Skip neutro: asset Vegvisir-linux-x86_64.AppImage nao esta na release $TAG; smoke proprio nao dispara." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          gh workflow run smoke-test.yml --ref main -f tag="$TAG" -f plataforma=ubuntu
+          echo "pronto=true" >> "$GITHUB_OUTPUT"
+
+  dispara-smoke:
+    name: Disparar smoke ubuntu (unico por versao/plataforma)
+    needs: proximo
+    if: needs.proximo.outputs.pronto == 'true'
+    uses: ./.github/workflows/disparar-unico.yml
+    with:
+      workflow: smoke-test.yml
+      titulo: Smoke test ${{ inputs.tag }} ubuntu
+      campos: |
+        tag=${{ inputs.tag }}
+        plataforma=ubuntu
+    secrets: inherit

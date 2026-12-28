@@ -83,7 +83,8 @@ jobs:
             local workflow="$1" total=0 status count
             for status in queued in_progress; do
               count="$(gh run list --workflow "$workflow" --status "$status" \
-                --limit 20 --json databaseId --jq 'length')"
+                --limit 50 --json displayTitle \
+                --jq "[.[] | select(.displayTitle == \"macOS $tag\")] | length")"
               total=$((total + count))
             done
             echo "$total"
