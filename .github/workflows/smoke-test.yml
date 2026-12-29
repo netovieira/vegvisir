@@ -8,8 +8,9 @@
 # válido e gravar a linha de início no launcher.log.
 #
 # Cobertura: Windows (.exe NSIS silencioso), Linux (.deb instalado +
-# AppImage executado) e macOS (.pkg instalado). Não testa Steam,
-# Valheim, sincronização de mods nem o .dmg — isso continua manual.
+# AppImage executado) e macOS (.dmg montado/copiado em quarantine com
+# codesign verificado + .pkg instalado). Não testa Steam, Valheim nem
+# sincronização de mods — isso continua manual.
 name: Smoke test instaladores
 run-name: Smoke test ${{ inputs.tag || 'latest' }} ${{ inputs.plataforma || 'todas' }}
 
@@ -117,6 +118,9 @@ jobs:
             if ! grep -qx "$asset" <<<"$assets"; then
               faltando="$faltando $asset"
               echo "Skip neutro: asset $asset nao esta na release $tag"
+            elif [ "$os" = "macos-latest" ] && ! grep -qx "Vegvisir-mac.dmg" <<<"$assets"; then
+              faltando="$faltando Vegvisir-mac.dmg"
+              echo "Skip neutro: asset Vegvisir-mac.dmg nao esta na release $tag"
             elif [ "$os" = "macos-latest" ] && [ "$MACOS_PRONTO" != "true" ]; then
               aguardando="$aguardando $asset ($MACOS_MOTIVO)"
               echo "Skip neutro: $asset publicado, mas $MACOS_MOTIVO"
@@ -172,6 +176,10 @@ jobs:
           gh release download "$TAG" --pattern '${{ matrix.asset }}' --dir assets --clobber
           if [ "${{ matrix.os }}" = "ubuntu-latest" ]; then
             gh release download "$TAG" --pattern 'Vegvisir-linux-x86_64.AppImage' --dir assets --clobber
+          fi
+          if [ "${{ matrix.os }}" = "macos-latest" ]; then
+            gh release download "$TAG" --pattern 'Vegvisir-mac.dmg' --dir assets --clobber
+            test -s assets/Vegvisir-mac.dmg
           fi
           ls -la assets
           test -s 'assets/${{ matrix.asset }}'
@@ -289,12 +297,30 @@ jobs:
           }
           Get-ChildItem smoke
 
-      - name: macOS — instalar .pkg e abrir
+      - name: macOS — DMG em quarantine, instalar .pkg e abrir
         if: matrix.os == 'macos-latest'
         shell: bash
         run: |
           set -euo pipefail
+          # Regressao 4.2.0 ("danificado" ao abrir o DMG baixado): monta o
+          # DMG publicado, copia o app como o usuario faz, marca quarantine
+          # como o Safari e exige selo ad-hoc valido. Sem notarizacao o
+          # Gatekeeper ainda pode pedir "Abrir mesmo assim"; o que nao pode
+          # e a assinatura nao verificar.
+          mkdir -p smoke-dmg smoke
+          hdiutil attach -nobrowse -readonly -mountpoint smoke-dmg assets/Vegvisir-mac.dmg
+          test -d smoke-dmg/Vegvisir.app
+          cp -R smoke-dmg/Vegvisir.app smoke/Vegvisir.app
+          hdiutil detach smoke-dmg
+          xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" smoke/Vegvisir.app
+          codesign --verify --deep --strict --verbose=2 smoke/Vegvisir.app
+          details="$(codesign -dv --verbose=4 smoke/Vegvisir.app 2>&1)"
+          echo "$details"
+          grep -q '^Signature=adhoc$' <<<"$details"
+          grep -Eq 'flags=.*\(adhoc,runtime\)' <<<"$details"
+          spctl --assess --type execute --verbose smoke/Vegvisir.app || true
           sudo installer -pkg assets/Vegvisir-mac.pkg -target /
+          codesign --verify --deep --strict --verbose=2 /Applications/Vegvisir.app
           EXE=/Applications/Vegvisir.app/Contents/MacOS/Vegvisir
           test -x "$EXE"
           export HOME="$PWD/smoke-home-macos"

@@ -129,7 +129,7 @@ jobs:
               },
               linux: { target: ["deb", "AppImage"], category: "Game", executableName: "vegvisir", maintainer: "Anthero Vieira Neto <antherovn@gmail.com>", vendor: "Anthero Vieira Neto", synopsis: "Vegvisir - Valheim mod sync, updater and launcher", description: "Vegvisir detects Valheim installs (client and dedicated server), installs BepInEx and the companion, and syncs mods with the server before launching the game.", icon: "build/icon.png", desktop: { Name: "Instalar Vegvisir", GenericName: "Valheim Mod Sync", Comment: "Instala e atualiza o Vegvisir no Valheim e no servidor dedicado", Categories: "Game;", Icon: "vegvisir", Type: "Application", Terminal: "false", NoDisplay: "false", Hidden: "false", StartupWMClass: "vegvisir" } },
               deb: { depends: ["python3"], packageName: "vegvisir", afterInstall: "build/after-install.sh", fpm: ["--deb-compression", "gz", "--license", "MIT", "--vendor", "Anthero Vieira Neto", "--url", "https://netovieira.github.io/vegvisir/"] },
-              mac: { target: ["dmg", "pkg"], category: "public.app-category.games", icon: "build/icon.png" }
+              mac: { target: ["dmg", "pkg"], category: "public.app-category.games", icon: "build/icon.png", identity: "-", hardenedRuntime: true, gatekeeperAssess: false, notarize: false, entitlements: "build/entitlements.mac.plist", entitlementsInherit: "build/entitlements.mac.plist" }
             });
             // Icone gerado de build/make-icon.py; builder gera ico/icns do PNG.
             delete p.build.disableAsarIntegrity;
@@ -169,13 +169,28 @@ jobs:
         shell: bash
         working-directory: electron
         env:
-          # Desabilita descoberta automática de certificado SOMENTE quando
-          # não há PFX nem Azure configurados. Com certificado presente,
-          # o electron-builder assina via signtool.exe (Windows SDK).
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ (runner.os == 'Windows' && (env.WINDOWS_CERT_PFX_BASE64 != '' || env.AZURE_CODESIGN_ACCOUNT != '')) && 'true' || 'false' }}
+          # No macOS a descoberta fica ligada p/ aplicar a identidade
+          # ad-hoc "-" da config (sem selo, quarantine diz "danificado").
+          # No Windows, desabilita SOMENTE sem PFX nem Azure; com
+          # certificado, o electron-builder assina via signtool.exe.
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ (runner.os == 'macOS' || (runner.os == 'Windows' && (env.WINDOWS_CERT_PFX_BASE64 != '' || env.AZURE_CODESIGN_ACCOUNT != ''))) && 'true' || 'false' }}
         run: |
           npm run build
           npx electron-builder ${{ inputs.builder_flag }} --publish never
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            # Mesmo selo ad-hoc do fluxo macOS separado: sem ele, o DMG
+            # baixado em quarantine abre como "danificado" (4.2.0).
+            shopt -s nullglob
+            apps=(release/mac*/Vegvisir.app)
+            test "${#apps[@]}" -gt 0
+            for app in "${apps[@]}"; do
+              codesign --verify --deep --strict --verbose=2 "$app"
+              details="$(codesign -dv --verbose=4 "$app" 2>&1)"
+              echo "$details"
+              grep -q '^Signature=adhoc$' <<<"$details"
+              grep -Eq 'flags=.*\(adhoc,runtime\)' <<<"$details"
+            done
+          fi
           # Copias com nome FIXO (sem versao): permitem link direto estavel
           # releases/latest/download/Vegvisir-win-x64.exe etc. no README,
           # sem quebrar a cada nova versao.
