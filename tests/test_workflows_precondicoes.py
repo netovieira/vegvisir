@@ -68,3 +68,13 @@ def test_disparo_unico_por_versao_plataforma_sem_cancelar_outra():
   assert f'group: {g}${{{{ inputs.tag }}}}' in texto(n)
  # vigia dedupe escopado a tag, nao qualquer run macOS
  assert 'macOS $tag' in texto('macos-watcher.yml')
+
+
+def test_companion_concede_actions_write_ao_disparador():
+ # causa v4.1.0: disparar-unico pede actions:write; reutilizavel nao
+ # eleva permissao do chamador e o run morre em startup_failure sem jobs.
+ comp=texto('companion-dll.yml')
+ cabecalho=comp.split('\njobs:')[0]
+ assert 'permissions:' in cabecalho and 'actions: write' in cabecalho
+ for n in ['release.yml','windows-release.yml','ubuntu-release.yml','macos-release.yml']:
+  assert 'actions: write' in texto(n).split('\njobs:')[0], n

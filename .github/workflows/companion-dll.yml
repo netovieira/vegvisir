@@ -47,6 +47,10 @@ run-name: Companion ${{ inputs.tag }}
         type: boolean
         default: false
 
+permissions:
+  contents: read
+  actions: write
+
 jobs:
   companion:
     name: Companion DLL (net472, cache por tag+código)
