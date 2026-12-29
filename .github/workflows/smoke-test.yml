@@ -310,7 +310,9 @@ jobs:
           mkdir -p smoke-dmg smoke
           hdiutil attach -nobrowse -readonly -mountpoint smoke-dmg assets/Vegvisir-mac.dmg
           test -d smoke-dmg/Vegvisir.app
-          cp -R smoke-dmg/Vegvisir.app smoke/Vegvisir.app
+          # ditto preserva symlinks do Electron Framework como o Finder;
+          # cp -R os desfaz e quebra o selo ("code has no resources").
+          ditto smoke-dmg/Vegvisir.app smoke/Vegvisir.app
           hdiutil detach smoke-dmg
           xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" smoke/Vegvisir.app
           codesign --verify --deep --strict --verbose=2 smoke/Vegvisir.app
