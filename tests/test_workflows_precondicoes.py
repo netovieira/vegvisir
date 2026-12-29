@@ -79,13 +79,13 @@ def test_companion_concede_actions_write_ao_disparador():
  for n in ['release.yml','windows-release.yml','ubuntu-release.yml','macos-release.yml']:
   assert 'actions: write' in texto(n).split('\njobs:')[0], n
 
-def test_companion_gera_duas_dlls_loja_so_no_pacote():
+def test_companion_gera_dll_unica_sem_variante_loja():
  comp=texto('companion-dll.yml')
- # original p/ release/instaladores, loja com parametro condicional
- assert comp.count('dotnet build companion-mod/ValheimLaunchIntent') == 2
- assert '-p:VegvisirStoreBuild=true' in comp
+ # DLL unica p/ release/instaladores, sem build/pacote de loja
+ assert comp.count('dotnet build companion-mod/ValheimLaunchIntent') == 1
+ assert 'VegvisirStoreBuild' not in comp
+ assert 'thunderstore.zip' not in comp
+ assert 'build-store-package.py' not in comp
  assert 'companion-cache/ValheimLaunchIntent.dll' in comp
- assert 'VegvisirCompanion-*-thunderstore.zip' in comp
- assert 'build-store-package.py companion-cache/loja/ValheimLaunchIntent.dll' in comp
- # instaladores seguem pegando a DLL original do artefato
+ # instaladores seguem pegando a DLL do artefato
  assert 'companion-artifact/ValheimLaunchIntent.dll' in texto('build-instalador.yml')

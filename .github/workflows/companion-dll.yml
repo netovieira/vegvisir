@@ -1,8 +1,6 @@
 # Companion DLL (net472) — gerada UMA vez e reutilizada.
-# Duas DLLs do mesmo codigo: a original (download do launcher e
-# auto-update; vai p/ release e instaladores) e a exclusiva das
-# lojas (-p:VegvisirStoreBuild=true, sem baixar launcher nem
-# auto-update; vai so no pacote Thunderstore).
+# DLL unica (download do launcher e auto-update; vai p/ release
+# e instaladores). Sem variante/pacote de loja.
 # Workflow separado: disparado pela release, builda/cacheia a DLL
 # e so entao dispara os instaladores Windows, Ubuntu e macOS,
 # cada um no workflow dele, em paralelo e independente: falha de
@@ -74,7 +72,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: companion-cache
-          key: companion-dll-v2-${{ inputs.tag }}-${{ hashFiles('companion-mod/**/*.cs', 'companion-mod/**/*.csproj', 'companion-mod/**/*.json', 'companion-mod/**/*.config', 'store-package/**', 'scripts/build-store-package.py') }}
+          key: companion-dll-v3-${{ inputs.tag }}-${{ hashFiles('companion-mod/**/*.cs', 'companion-mod/**/*.csproj', 'companion-mod/**/*.json', 'companion-mod/**/*.config') }}
 
       - name: DLL veio do cache (não buildar de novo)
         if: steps.dll-cache.outputs.cache-hit == 'true'
@@ -112,20 +110,14 @@ jobs:
           VERSION="${TAG#v}"
           if [ -z "$VERSION" ]; then VERSION="0.0.0-dev"; fi
           echo "Companion DLL versao: $VERSION"
-          # Original do site: download do launcher + auto-update.
+          # DLL unica: download do launcher + auto-update.
           # E esta que vai p/ a release e p/ os instaladores.
           dotnet build companion-mod/ValheimLaunchIntent/ValheimLaunchIntent.csproj -c Release -p:VegvisirVersion="$VERSION" -o companion-cache/original
           DLL=companion-cache/original/ValheimLaunchIntent.dll
           test -f "$DLL" || { echo "DLL não encontrada em $DLL"; find companion-mod -name '*.dll'; exit 1; }
           mkdir -p companion-cache
           cp "$DLL" companion-cache/ValheimLaunchIntent.dll
-          # Exclusiva das lojas: bloco de download do launcher e
-          # auto-update fora da compilacao; propaganda so com link
-          # p/ o site no jogo. Vai SO no pacote da loja.
-          dotnet build companion-mod/ValheimLaunchIntent/ValheimLaunchIntent.csproj -c Release -p:VegvisirVersion="$VERSION" -p:VegvisirStoreBuild=true -o companion-cache/loja
-          test -f companion-cache/loja/ValheimLaunchIntent.dll || { echo "DLL de loja nao encontrada"; exit 1; }
-          python3 scripts/build-store-package.py companion-cache/loja/ValheimLaunchIntent.dll "$VERSION" "companion-cache/VegvisirCompanion-$VERSION-thunderstore.zip" || python scripts/build-store-package.py companion-cache/loja/ValheimLaunchIntent.dll "$VERSION" "companion-cache/VegvisirCompanion-$VERSION-thunderstore.zip"
-          ls -la companion-cache/ companion-cache/loja/
+          ls -la companion-cache/
 
       - name: Zip da DLL
         if: steps.dll-cache.outputs.cache-hit != 'true'
@@ -141,7 +133,6 @@ jobs:
           path: |
             companion-cache/ValheimLaunchIntent.dll
             companion-cache/ValheimLaunchIntent-dll.zip
-            companion-cache/VegvisirCompanion-*-thunderstore.zip
 
   # So no disparo direto: como reutilizavel, github.event_name e o
   # do chamador (workflow_dispatch do instalador), e usar isso aqui
